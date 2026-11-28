@@ -79,7 +79,7 @@ export function BulkImportDialog({
             Bulk Product Import (Excel / CSV)
           </DialogTitle>
           <DialogDescription>
-            Import products with Dine In, Take Away, Swiggy, and Zomato prices. Image URLs are validated and stored directly.
+            Import products with Dine In, Take Away, Swiggy, and Zomato prices. External Image URLs are downloaded locally.
           </DialogDescription>
         </DialogHeader>
 
@@ -238,7 +238,7 @@ export function BulkImportDialog({
               className="bg-orange-600 hover:bg-orange-700"
             >
               {commitMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {commitMutation.isPending ? "Importing Products..." : `Import ${preview.valid_creates + (updateExisting ? preview.valid_updates : 0)} Products`}
+              Import {preview.valid_creates + (updateExisting ? preview.valid_updates : 0)} Products
             </Button>
           )}
         </DialogFooter>
