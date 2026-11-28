@@ -420,7 +420,7 @@ def reprint_order_receipt(
     order_id: UUID,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("pos:reprint_receipt")),
+    current_user: User = Depends(get_current_user),
 ) -> OrderReceiptResponse:
     order = (
         db.scalars(
@@ -435,6 +435,10 @@ def reprint_order_receipt(
     if order is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
 
+    if current_user.role not in (UserRole.SUPER_ADMIN, UserRole.FRANCHISE_OWNER):
+        perms = current_user.permissions or []
+        if "*" not in perms and "pos:reprint_receipt" not in perms:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Missing permission: pos:reprint_receipt")
     if current_user.franchise_id is not None and order.franchise_id != current_user.franchise_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot reprint bills from another outlet")
 
@@ -451,7 +455,7 @@ def reprint_order_receipt(
 
     return OrderReceiptResponse(
         order=OrderResponse.model_validate(order),
-        cashier_name=order.cashier.full_name,
+        cashier_name=order.cashier.full_name if order.cashier else current_user.full_name,
         is_duplicate=True,
         receipt_settings=_build_receipt_settings(order, setting),
     )

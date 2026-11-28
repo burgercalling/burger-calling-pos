@@ -137,6 +137,7 @@ export default function PosTerminalPage() {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [receiptPreviewOpen, setReceiptPreviewOpen] = useState(false);
   const [todayBillsOpen, setTodayBillsOpen] = useState(false);
+  const [reprintError, setReprintError] = useState<string | null>(null);
   const todayOrdersQuery = useTodayOrders(todayBillsOpen);
   const reprintOrderMutation = useReprintOrder();
   const voidOrderMutation = useVoidOrder();

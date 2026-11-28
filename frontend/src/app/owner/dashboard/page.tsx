@@ -11,12 +11,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useState } from "react";
+import { ThermalReceipt } from "@/components/pos/thermal-receipt";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useOutletDashboard } from "@/hooks/use-analytics";
+import { useReprintOrder } from "@/hooks/use-pos";
+import { printThermalReceipt } from "@/lib/print";
+import type { OrderReceiptPayload } from "@/types/pos";
 import { formatINR } from "@/types/menu";
 import { ORDER_SOURCE_LABELS } from "@/types/pos";
 
 export default function OwnerDashboardPage() {
   const { data, isLoading } = useOutletDashboard();
+  const reprintMutation = useReprintOrder();
+  const [reprintReceipt, setReprintReceipt] = useState<OrderReceiptPayload | null>(null);
 
   return (
     <AppShell>
@@ -61,10 +69,10 @@ export default function OwnerDashboardPage() {
               </CardHeader>
               <CardContent className="overflow-x-auto p-0">
                 <Table>
-                  <TableHeader><TableRow><TableHead>Bill #</TableHead><TableHead>Source</TableHead><TableHead>Payment</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>Bill #</TableHead><TableHead>Source</TableHead><TableHead>Payment</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="no-print text-right">Action</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {data.recent_orders.length === 0 ? (
-                      <TableRow><TableCell colSpan={4} className="py-8 text-center text-sm text-stone-500">No completed orders yet today.</TableCell></TableRow>
+                      <TableRow><TableCell colSpan={5} className="py-8 text-center text-sm text-stone-500">No completed orders yet today.</TableCell></TableRow>
                     ) : (
                       data.recent_orders.map((o) => {
                         const src = o.order_source || o.order_type;
@@ -83,6 +91,25 @@ export default function OwnerDashboardPage() {
                             </TableCell>
                             <TableCell><Badge variant="outline" className="uppercase">{o.payment_mode}</Badge></TableCell>
                             <TableCell className="text-right font-semibold">{formatINR(o.grand_total)}</TableCell>
+                            <TableCell className="no-print text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={reprintMutation.isPending}
+                                onClick={() => {
+                                  reprintMutation.mutate(o.id, {
+                                    onSuccess: (res) => {
+                                      setReprintReceipt(res);
+                                      printThermalReceipt();
+                                    },
+                                  });
+                                }}
+                              >
+                                <Printer className="mr-1 h-3.5 w-3.5" />
+                                Reprint
+                              </Button>
+                            </TableCell>
                           </TableRow>
                         );
                       })
@@ -151,6 +178,21 @@ export default function OwnerDashboardPage() {
           <PrintReportFooter />
         </div>
       )}
+      <Dialog open={Boolean(reprintReceipt)} onOpenChange={(open) => { if (!open) setReprintReceipt(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+          <DialogHeader><DialogTitle>Reprint Receipt</DialogTitle></DialogHeader>
+          <div className="rounded-lg border border-stone-200 bg-white p-3 text-stone-900">
+            <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
+          </div>
+          <Button type="button" onClick={() => printThermalReceipt()} className="w-full bg-orange-600 hover:bg-orange-700">
+            <Printer className="mr-2 h-4 w-4" />
+            Print Receipt
+          </Button>
+        </DialogContent>
+      </Dialog>
+      <div className="thermal-print-portal">
+        <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
+      </div>
     </AppShell>
   );
 }

@@ -1,3 +1,5 @@
+import re
+import uuid
 import asyncio
 import csv
 import io
@@ -354,10 +356,7 @@ async def preview_bulk_import(
     )
 
 
-async def _resolve_local_image(
-    raw_url: str | None,
-    storage: LocalStorageService,
-) -> tuple[str | None, str | None]:
+def _normalize_image_url(raw_url: str | None) -> tuple[str | None, str | None]:
     if not raw_url:
         return None, None
     trimmed = raw_url.strip()
@@ -366,12 +365,15 @@ async def _resolve_local_image(
     if trimmed.startswith("/uploads/"):
         return trimmed, None
     if trimmed.startswith(("http://", "https://")):
-        try:
-            res = await storage.save_image_from_url(trimmed, "products")
-            return res.relative_path, None
-        except HTTPException as exc:
-            return None, f"Image download skipped ({exc.detail})"
-    return None, "Invalid image URL format"
+        # Convert Google Drive share links to direct viewable image URLs
+        gd_match = re.search(r"drive\.google\.com/file/d/([a-zA-Z0-9_-]+)", trimmed)
+        if gd_match:
+            return f"https://drive.google.com/uc?export=view&id={gd_match.group(1)}", None
+        gd_open = re.search(r"drive\.google\.com/open\?id=([a-zA-Z0-9_-]+)", trimmed)
+        if gd_open:
+            return f"https://drive.google.com/uc?export=view&id={gd_open.group(1)}", None
+        return trimmed, None
+    return None, "Invalid image URL (must start with http:// or https://)"
 
 
 @router.post("/bulk-import/commit", response_model=BulkImportCommitResponse)
@@ -395,24 +397,20 @@ async def commit_bulk_import(
     sku_map = {p.sku.upper(): p for p in existing_products if p.sku}
     name_map = {p.name.strip().lower(): p for p in existing_products}
 
-    # Pre-fetch external images concurrently to avoid HTTP request timeouts
-    sem = asyncio.Semaphore(6)
-
-    async def _fetch_with_sem(url: str | None) -> tuple[str | None, str | None]:
-        async with sem:
-            return await _resolve_local_image(url, storage)
-
-    image_results = await asyncio.gather(
-        *[_fetch_with_sem(r.image_url) for r in payload.rows]
-    )
-
     imported = 0
     updated = 0
     failed = 0
     skipped = 0
     errors: list[str] = []
 
-    for row, (local_img, img_warn) in zip(payload.rows, image_results):
+    def _next_auto_sku() -> str:
+        while True:
+            cand = f"BC-{uuid.uuid4().hex[:8].upper()}"
+            if cand not in all_taken_skus:
+                return cand
+
+    for row in payload.rows:
+        local_img, img_warn = _normalize_image_url(row.image_url)
         base_price = row.dine_in_price or row.price
         if row.status == "error" or not row.name or not row.category or not base_price or base_price <= Decimal("0.00"):
             failed += 1
@@ -464,7 +462,7 @@ async def commit_bulk_import(
             _upsert_product_prices(db, existing, channel_prices)
             updated += 1
         else:
-            safe_sku = None if (sku_norm and sku_norm in all_taken_skus) else sku_norm
+            safe_sku = _next_auto_sku() if not sku_norm else (None if sku_norm in all_taken_skus else sku_norm)
             if sku_norm and safe_sku is None:
                 errors.append(f"Row {row.row_number} ({row.name}): SKU '{sku_norm}' already used by a deleted item; imported without SKU.")
             new_prod = Product(
@@ -547,7 +545,7 @@ async def zomato_menu_import(
             db.flush()
             cat_map[cat_key] = category
 
-        local_img, img_warn = await _resolve_local_image(row.image_url, storage)
+        local_img, img_warn = _normalize_image_url(row.image_url)
         if img_warn:
             errors.append(f"Item #{idx} ({row.name}): {img_warn}")
 
@@ -572,7 +570,7 @@ async def zomato_menu_import(
             _upsert_product_prices(db, existing, zomato_prices)
             updated += 1
         else:
-            safe_sku = None if (sku_norm and sku_norm in all_taken_skus) else sku_norm
+            safe_sku = _next_auto_sku() if not sku_norm else (None if sku_norm in all_taken_skus else sku_norm)
             if sku_norm and safe_sku is None:
                 errors.append(f"Row {row.row_number} ({row.name}): SKU '{sku_norm}' already used by a deleted item; imported without SKU.")
             new_prod = Product(
@@ -655,7 +653,7 @@ def update_product(
     if payload.prices is not None:
         _upsert_product_prices(db, product, payload.prices)
 
-    if "image_url" in update_data and old_image and old_image != product.image_url:
+    if "image_url" in update_data and old_image and old_image.startswith("/uploads/") and old_image != product.image_url:
         storage.delete_image(old_image)
 
     record_audit_log(
