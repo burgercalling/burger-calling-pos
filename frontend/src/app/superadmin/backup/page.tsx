@@ -537,7 +537,7 @@ export default function SuperAdminBackupPage() {
                         <TableRow key={b.filename}>
                           <TableCell className="font-mono text-xs">
                             <div className="flex items-center gap-1.5">
-                              {b.encrypted && <Lock className="h-3.5 w-3.5 text-amber-600" title="AES-256 Encrypted" />}
+                              {b.encrypted && <span title="AES-256 Encrypted"><Lock className="h-3.5 w-3.5 text-amber-600" /></span>}
                               <span>{b.filename}</span>
                             </div>
                             <p className="text-[10px] text-stone-500">{b.total_records} records · v{b.app_version}</p>
