@@ -25,8 +25,10 @@ export default function OwnerDashboardPage() {
   const { data, isLoading } = useOutletDashboard();
   const reprintMutation = useReprintOrder();
   const [reprintReceipt, setReprintReceipt] = useState<OrderReceiptPayload | null>(null);
+  const [reprintError, setReprintError] = useState<string | null>(null);
 
   return (
+    <>
     <AppShell>
       {isLoading || !data ? (
         <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
@@ -68,6 +70,11 @@ export default function OwnerDashboardPage() {
                 <Button asChild size="sm" variant="ghost"><Link href="/owner/reports">Full Reports <ArrowRight className="ml-1 h-3.5 w-3.5" /></Link></Button>
               </CardHeader>
               <CardContent className="overflow-x-auto p-0">
+                {reprintError && (
+                  <div className="m-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {reprintError}
+                  </div>
+                )}
                 <Table>
                   <TableHeader><TableRow><TableHead>Bill #</TableHead><TableHead>Source</TableHead><TableHead>Payment</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="no-print text-right">Action</TableHead></TableRow></TableHeader>
                   <TableBody>
@@ -98,11 +105,13 @@ export default function OwnerDashboardPage() {
                                 variant="ghost"
                                 disabled={reprintMutation.isPending}
                                 onClick={() => {
+                                  setReprintError(null);
                                   reprintMutation.mutate(o.id, {
                                     onSuccess: (res) => {
                                       setReprintReceipt(res);
                                       printThermalReceipt();
                                     },
+                                    onError: (err) => setReprintError(err.detail || "Failed to reprint bill."),
                                   });
                                 }}
                               >
@@ -178,21 +187,22 @@ export default function OwnerDashboardPage() {
           <PrintReportFooter />
         </div>
       )}
-      <Dialog open={Boolean(reprintReceipt)} onOpenChange={(open) => { if (!open) setReprintReceipt(null); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
-          <DialogHeader><DialogTitle>Reprint Receipt</DialogTitle></DialogHeader>
-          <div className="rounded-lg border border-stone-200 bg-white p-3 text-stone-900">
-            <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
-          </div>
-          <Button type="button" onClick={() => printThermalReceipt()} className="w-full bg-orange-600 hover:bg-orange-700">
-            <Printer className="mr-2 h-4 w-4" />
-            Print Receipt
-          </Button>
-        </DialogContent>
-      </Dialog>
-      <div className="thermal-print-portal">
-        <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
-      </div>
     </AppShell>
+    <Dialog open={Boolean(reprintReceipt)} onOpenChange={(open) => { if (!open) setReprintReceipt(null); }}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <DialogHeader><DialogTitle>Reprint Receipt</DialogTitle></DialogHeader>
+        <div className="rounded-lg border border-stone-200 bg-white p-3 text-stone-900">
+          <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
+        </div>
+        <Button type="button" onClick={() => printThermalReceipt()} className="w-full bg-orange-600 hover:bg-orange-700">
+          <Printer className="mr-2 h-4 w-4" />
+          Print Receipt
+        </Button>
+      </DialogContent>
+    </Dialog>
+    <div className="thermal-print-portal">
+      <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
+    </div>
+    </>
   );
 }

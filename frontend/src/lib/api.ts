@@ -11,11 +11,11 @@ export function resolveMediaUrl(path: string | null | undefined): string | null 
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("data:")) {
     const gdFile = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
     if (gdFile) {
-      return `https://drive.google.com/uc?export=view&id=${gdFile[1]}`;
+      return `https://drive.google.com/thumbnail?id=${gdFile[1]}&sz=w800`;
     }
     const gdOpen = trimmed.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/);
     if (gdOpen) {
-      return `https://drive.google.com/uc?export=view&id=${gdOpen[1]}`;
+      return `https://drive.google.com/thumbnail?id=${gdOpen[1]}&sz=w800`;
     }
     return trimmed;
   }
