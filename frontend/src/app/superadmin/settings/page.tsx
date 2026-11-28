@@ -1,7 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, Save } from "lucide-react";
+import { ArrowRight, DatabaseBackup, Loader2, Save } from "lucide-react";
+import Link from "next/link";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -70,7 +71,23 @@ export default function SuperAdminSettingsPage() {
         <div className="flex items-center justify-center py-24 text-stone-500"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Loading global settings...</div>
       ) : (
         <div className="mx-auto max-w-6xl space-y-6 p-6">
-          <div><h1 className="text-2xl font-bold tracking-tight text-stone-900">Global POS Settings</h1><p className="text-sm text-stone-500">Configure brand identity, thermal roll width, KOT defaults, and GST behavior.</p></div>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div><h1 className="text-2xl font-bold tracking-tight text-stone-900">Global POS Settings</h1><p className="text-sm text-stone-500">Configure brand identity, thermal roll width, KOT defaults, and GST behavior.</p></div>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline" className="border-orange-300 text-orange-700 hover:bg-orange-50">
+                <Link href="/superadmin/backup">
+                  <DatabaseBackup className="mr-2 h-4 w-4" />
+                  Backup &amp; Restore
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className="border-red-300 text-red-700 hover:bg-red-50">
+                <Link href="/superadmin/backup?tab=erase">
+                  Delete All Data
+                </Link>
+              </Button>
+            </div>
+          </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <form onSubmit={handleSubmit((v) => updateMutation.mutate({ ...v, tax_rate: v.tax_rate.toFixed(2), gstin: v.gstin || null }))} className="space-y-6 lg:col-span-2">
               <Card>

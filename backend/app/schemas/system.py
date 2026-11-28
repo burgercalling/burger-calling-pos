@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -97,3 +97,89 @@ class RestoreResultResponse(BaseModel):
     message: str
     schema_version: str
     restored_counts: dict[str, int]
+    pre_restore_backup: str | None = None
+
+
+class BackupCreateRequest(BaseModel):
+    encryption_password: str | None = Field(default=None, max_length=128)
+
+
+class BackupMetadata(BaseModel):
+    filename: str
+    created_at: str
+    date_display: str
+    time_display: str
+    size_bytes: int
+    created_by: str
+    database_version: str
+    app_version: str
+    schema_version: str
+    checksum: str
+    status: Literal["valid", "invalid", "unverified"] = "valid"
+    encrypted: bool = False
+    backup_type: Literal["manual", "auto", "pre_restore", "pre_erase"] = "manual"
+    total_records: int = 0
+    table_counts: dict[str, int] = Field(default_factory=dict)
+    verification_note: str | None = None
+
+
+class PaginatedBackupsResponse(BaseModel):
+    items: list[BackupMetadata]
+    total: int
+    page: int
+    page_size: int
+
+
+class BackupVerifyResponse(BaseModel):
+    filename: str
+    status: Literal["valid", "invalid"]
+    checksum_valid: bool
+    zip_valid: bool
+    message: str
+
+
+class AutoBackupConfig(BaseModel):
+    schedule: Literal["manual", "daily", "weekly", "monthly"] = "manual"
+    retention_days: Literal[7, 15, 30, 60, 90, 365] = 30
+    last_run_at: str | None = None
+    encrypt_by_default: bool = False
+
+
+class AutoBackupConfigUpdate(BaseModel):
+    schedule: Literal["manual", "daily", "weekly", "monthly"]
+    retention_days: Literal[7, 15, 30, 60, 90, 365]
+    encrypt_by_default: bool = False
+
+
+class RestorePreviewResponse(BaseModel):
+    filename: str
+    backup_date: str
+    database_version: str
+    app_version: str
+    schema_version: str
+    created_by: str
+    backup_size_bytes: int
+    total_records: int
+    record_counts: dict[str, int]
+    checksum: str
+    encrypted: bool
+    compatible: bool
+    warnings: list[str] = Field(default_factory=list)
+
+
+class DataEraseRequest(BaseModel):
+    mode: Literal["business_data", "factory_reset", "complete_wipe"]
+    admin_password: str = Field(..., min_length=1)
+    confirmation_text: str = Field(..., min_length=1)
+    otp_code: str | None = Field(default=None, max_length=20)
+    triple_confirm: bool = False
+    reason: str = Field(..., min_length=3, max_length=500)
+    encryption_password: str | None = Field(default=None, max_length=128)
+
+
+class DataEraseResponse(BaseModel):
+    message: str
+    mode: Literal["business_data", "factory_reset", "complete_wipe"]
+    pre_erase_backup: str
+    deleted_counts: dict[str, int]
+    requires_relogin: bool = False

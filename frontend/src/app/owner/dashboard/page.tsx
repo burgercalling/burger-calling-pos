@@ -1,22 +1,34 @@
 "use client";
 
-import { Activity, AlertTriangle, ArrowRight, Flame, Package, ReceiptText } from "lucide-react";
+import { Activity, AlertTriangle, Printer, ArrowRight, Flame, Package, ReceiptText } from "lucide-react";
 import Link from "next/link";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PrintReportFooter, PrintReportHeader } from "@/components/print/print-report-chrome";
+import { printBusinessReport } from "@/lib/print";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useState } from "react";
+import { ThermalReceipt } from "@/components/pos/thermal-receipt";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useOutletDashboard } from "@/hooks/use-analytics";
+import { useReprintOrder } from "@/hooks/use-pos";
+import { printThermalReceipt } from "@/lib/print";
+import type { OrderReceiptPayload } from "@/types/pos";
 import { formatINR } from "@/types/menu";
 import { ORDER_SOURCE_LABELS } from "@/types/pos";
 
 export default function OwnerDashboardPage() {
   const { data, isLoading } = useOutletDashboard();
+  const reprintMutation = useReprintOrder();
+  const [reprintReceipt, setReprintReceipt] = useState<OrderReceiptPayload | null>(null);
+  const [reprintError, setReprintError] = useState<string | null>(null);
 
   return (
+    <>
     <AppShell>
       {isLoading || !data ? (
         <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
@@ -30,12 +42,14 @@ export default function OwnerDashboardPage() {
         </div>
       ) : (
         <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+          <PrintReportHeader reportName="Outlet Daily Closing & Dashboard Report" subtitle={`Date: ${data.bill_date}`} />
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">Outlet Dashboard</h1>
               <p className="text-sm text-stone-500">Live sales &amp; operations for {data.bill_date}</p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="no-print flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => printBusinessReport()}><Printer className="mr-2 h-4 w-4" />Print Summary</Button>
               <Button asChild variant="outline"><Link href="/owner/inventory">Inventory</Link></Button>
               <Button asChild variant="outline"><Link href="/owner/stock-requests">Request Stock</Link></Button>
               <Button asChild className="bg-orange-600 hover:bg-orange-700"><Link href="/pos">Open Billing POS</Link></Button>
@@ -56,11 +70,16 @@ export default function OwnerDashboardPage() {
                 <Button asChild size="sm" variant="ghost"><Link href="/owner/reports">Full Reports <ArrowRight className="ml-1 h-3.5 w-3.5" /></Link></Button>
               </CardHeader>
               <CardContent className="overflow-x-auto p-0">
+                {reprintError && (
+                  <div className="m-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {reprintError}
+                  </div>
+                )}
                 <Table>
-                  <TableHeader><TableRow><TableHead>Bill #</TableHead><TableHead>Source</TableHead><TableHead>Payment</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>Bill #</TableHead><TableHead>Source</TableHead><TableHead>Payment</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="no-print text-right">Action</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {data.recent_orders.length === 0 ? (
-                      <TableRow><TableCell colSpan={4} className="py-8 text-center text-sm text-stone-500">No completed orders yet today.</TableCell></TableRow>
+                      <TableRow><TableCell colSpan={5} className="py-8 text-center text-sm text-stone-500">No completed orders yet today.</TableCell></TableRow>
                     ) : (
                       data.recent_orders.map((o) => {
                         const src = o.order_source || o.order_type;
@@ -79,6 +98,27 @@ export default function OwnerDashboardPage() {
                             </TableCell>
                             <TableCell><Badge variant="outline" className="uppercase">{o.payment_mode}</Badge></TableCell>
                             <TableCell className="text-right font-semibold">{formatINR(o.grand_total)}</TableCell>
+                            <TableCell className="no-print text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={reprintMutation.isPending}
+                                onClick={() => {
+                                  setReprintError(null);
+                                  reprintMutation.mutate(o.id, {
+                                    onSuccess: (res) => {
+                                      setReprintReceipt(res);
+                                      printThermalReceipt();
+                                    },
+                                    onError: (err) => setReprintError(err.detail || "Failed to reprint bill."),
+                                  });
+                                }}
+                              >
+                                <Printer className="mr-1 h-3.5 w-3.5" />
+                                Reprint
+                              </Button>
+                            </TableCell>
                           </TableRow>
                         );
                       })
@@ -144,8 +184,25 @@ export default function OwnerDashboardPage() {
               </CardContent>
             </Card>
           </div>
+          <PrintReportFooter />
         </div>
       )}
     </AppShell>
+    <Dialog open={Boolean(reprintReceipt)} onOpenChange={(open) => { if (!open) setReprintReceipt(null); }}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <DialogHeader><DialogTitle>Reprint Receipt</DialogTitle></DialogHeader>
+        <div className="rounded-lg border border-stone-200 bg-white p-3 text-stone-900">
+          <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
+        </div>
+        <Button type="button" onClick={() => printThermalReceipt()} className="w-full bg-orange-600 hover:bg-orange-700">
+          <Printer className="mr-2 h-4 w-4" />
+          Print Receipt
+        </Button>
+      </DialogContent>
+    </Dialog>
+    <div className="thermal-print-portal">
+      <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
+    </div>
+    </>
   );
 }

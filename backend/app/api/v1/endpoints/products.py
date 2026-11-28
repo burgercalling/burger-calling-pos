@@ -1,3 +1,6 @@
+import re
+import uuid
+import asyncio
 import csv
 import io
 from datetime import datetime, timezone
@@ -83,7 +86,7 @@ def _parse_bool(val: object, default: bool = True) -> bool:
 def _parse_decimal(val: object) -> Decimal | None:
     if val is None:
         return None
-    s = str(val).strip().replace("₹", "").replace(",", "")
+    s = str(val).strip().replace("₹", "").replace(",", "").replace("%", "")
     if not s:
         return None
     try:
@@ -265,7 +268,7 @@ async def preview_bulk_import(
         category = _pick_field(rec, ("category", "category name"))
         name = _pick_field(rec, ("product name", "name", "item name", "title"))
         description = _pick_field(rec, ("description", "desc", "details")) or None
-        price_raw = _pick_field(rec, ("price", "selling price", "mrp"))
+        price_raw = _pick_field(rec, ("price", "selling price", "mrp", "current price"))
         dine_in_raw = _pick_field(rec, ("dine in price", "dine in", "dinein price"))
         takeaway_raw = _pick_field(rec, ("take away price", "takeaway price", "take away", "takeaway"))
         swiggy_raw = _pick_field(rec, ("swiggy price", "swiggy"))
@@ -273,8 +276,8 @@ async def preview_bulk_import(
         cost_raw = _pick_field(rec, ("cost price", "cost", "purchase price"))
         image_url = _pick_field(rec, ("image url", "image", "photo url")) or None
         avail_raw = _pick_field(rec, ("available", "is available", "status"))
-        sku_raw = _pick_field(rec, ("sku", "code", "item code")).upper() or None
-        tax_raw = _pick_field(rec, ("tax", "tax rate", "gst"))
+        sku_raw = _pick_field(rec, ("sku", "code", "item code", "catalogue id")).upper() or None
+        tax_raw = _pick_field(rec, ("tax", "tax rate", "gst", "taxes"))
         type_raw = _pick_field(rec, ("item type", "type")).lower()
 
         dine_in_price = _parse_decimal(dine_in_raw)
@@ -353,10 +356,7 @@ async def preview_bulk_import(
     )
 
 
-async def _resolve_local_image(
-    raw_url: str | None,
-    storage: LocalStorageService,
-) -> tuple[str | None, str | None]:
+def _normalize_image_url(raw_url: str | None) -> tuple[str | None, str | None]:
     if not raw_url:
         return None, None
     trimmed = raw_url.strip()
@@ -365,12 +365,15 @@ async def _resolve_local_image(
     if trimmed.startswith("/uploads/"):
         return trimmed, None
     if trimmed.startswith(("http://", "https://")):
-        try:
-            res = await storage.save_image_from_url(trimmed, "products")
-            return res.relative_path, None
-        except HTTPException as exc:
-            return None, f"Image download skipped ({exc.detail})"
-    return None, "Invalid image URL format"
+        # Convert Google Drive share links to direct viewable image URLs
+        gd_match = re.search(r"drive\.google\.com/file/d/([a-zA-Z0-9_-]+)", trimmed)
+        if gd_match:
+            return f"https://drive.google.com/thumbnail?id={gd_match.group(1)}&sz=w800", None
+        gd_open = re.search(r"drive\.google\.com/open\?id=([a-zA-Z0-9_-]+)", trimmed)
+        if gd_open:
+            return f"https://drive.google.com/thumbnail?id={gd_open.group(1)}&sz=w800", None
+        return trimmed, None
+    return None, "Invalid image URL (must start with http:// or https://)"
 
 
 @router.post("/bulk-import/commit", response_model=BulkImportCommitResponse)
@@ -381,13 +384,17 @@ async def commit_bulk_import(
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
     storage: LocalStorageService = Depends(get_upload_service),
 ) -> BulkImportCommitResponse:
-    categories = db.scalars(select(Category).where(Category.deleted_at.is_(None))).all()
-    cat_map = {c.name.strip().lower(): c for c in categories}
-    max_order = max((c.display_order for c in categories), default=0)
+    all_categories = db.scalars(select(Category)).all()
+    cat_map = {c.name.strip().lower(): c for c in all_categories if c.deleted_at is None}
+    deleted_cat_map = {c.name.strip().lower(): c for c in all_categories if c.deleted_at is not None}
+    max_order = max((c.display_order for c in all_categories if c.deleted_at is None), default=0)
 
     existing_products = db.scalars(
         select(Product).options(selectinload(Product.prices)).where(Product.deleted_at.is_(None))
     ).all()
+    all_taken_skus = set(
+        s.upper() for s in db.scalars(select(Product.sku).where(Product.sku.isnot(None))).all() if s
+    )
     sku_map = {p.sku.upper(): p for p in existing_products if p.sku}
     name_map = {p.name.strip().lower(): p for p in existing_products}
 
@@ -397,7 +404,14 @@ async def commit_bulk_import(
     skipped = 0
     errors: list[str] = []
 
+    def _next_auto_sku() -> str:
+        while True:
+            cand = f"BC-{uuid.uuid4().hex[:8].upper()}"
+            if cand not in all_taken_skus:
+                return cand
+
     for row in payload.rows:
+        local_img, img_warn = _normalize_image_url(row.image_url)
         base_price = row.dine_in_price or row.price
         if row.status == "error" or not row.name or not row.category or not base_price or base_price <= Decimal("0.00"):
             failed += 1
@@ -407,13 +421,18 @@ async def commit_bulk_import(
         cat_key = row.category.strip().lower()
         category = cat_map.get(cat_key)
         if category is None:
-            max_order += 10
-            category = Category(name=row.category.strip(), display_order=max_order, is_active=True)
-            db.add(category)
+            deleted_cat = deleted_cat_map.pop(cat_key, None)
+            if deleted_cat is not None:
+                deleted_cat.deleted_at = None
+                deleted_cat.is_active = True
+                category = deleted_cat
+            else:
+                max_order += 10
+                category = Category(name=row.category.strip(), display_order=max_order, is_active=True)
+                db.add(category)
             db.flush()
             cat_map[cat_key] = category
 
-        local_img, img_warn = await _resolve_local_image(row.image_url, storage)
         if img_warn:
             errors.append(f"Row {row.row_number} ({row.name}): {img_warn}")
 
@@ -442,17 +461,21 @@ async def commit_bulk_import(
             existing.tax_rate = row.tax_rate
             existing.is_available = row.is_available
             existing.item_type = row.item_type
-            if sku_norm and sku_norm != existing.sku and sku_norm not in sku_map:
+            if sku_norm and sku_norm != existing.sku and sku_norm not in all_taken_skus:
                 existing.sku = sku_norm
                 sku_map[sku_norm] = existing
+                all_taken_skus.add(sku_norm)
             if local_img:
                 existing.image_url = local_img
             _upsert_product_prices(db, existing, channel_prices)
             updated += 1
         else:
+            safe_sku = _next_auto_sku() if not sku_norm else (None if sku_norm in all_taken_skus else sku_norm)
+            if sku_norm and safe_sku is None:
+                errors.append(f"Row {row.row_number} ({row.name}): SKU '{sku_norm}' already used by a deleted item; imported without SKU.")
             new_prod = Product(
                 category_id=category.id,
-                sku=sku_norm,
+                sku=safe_sku,
                 name=row.name.strip(),
                 description=row.description,
                 price=base_price,
@@ -466,8 +489,9 @@ async def commit_bulk_import(
             db.add(new_prod)
             db.flush()
             _upsert_product_prices(db, new_prod, channel_prices)
-            if sku_norm:
-                sku_map[sku_norm] = new_prod
+            if safe_sku:
+                sku_map[safe_sku] = new_prod
+                all_taken_skus.add(safe_sku)
             name_map[name_key] = new_prod
             imported += 1
 
@@ -503,15 +527,25 @@ async def zomato_menu_import(
     if not payload.rows:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No Zomato menu rows provided")
 
-    categories = db.scalars(select(Category).where(Category.deleted_at.is_(None))).all()
-    cat_map = {c.name.strip().lower(): c for c in categories}
-    max_order = max((c.display_order for c in categories), default=0)
+    all_categories = db.scalars(select(Category)).all()
+    cat_map = {c.name.strip().lower(): c for c in all_categories if c.deleted_at is None}
+    deleted_cat_map = {c.name.strip().lower(): c for c in all_categories if c.deleted_at is not None}
+    max_order = max((c.display_order for c in all_categories if c.deleted_at is None), default=0)
 
     existing_products = db.scalars(
         select(Product).options(selectinload(Product.prices)).where(Product.deleted_at.is_(None))
     ).all()
+    all_taken_skus = set(
+        s.upper() for s in db.scalars(select(Product.sku).where(Product.sku.isnot(None))).all() if s
+    )
     sku_map = {p.sku.upper(): p for p in existing_products if p.sku}
     name_map = {p.name.strip().lower(): p for p in existing_products}
+
+    def _next_auto_sku() -> str:
+        while True:
+            cand = f"BC-{uuid.uuid4().hex[:8].upper()}"
+            if cand not in all_taken_skus:
+                return cand
 
     imported = 0
     updated = 0
@@ -523,13 +557,19 @@ async def zomato_menu_import(
         cat_key = row.category.strip().lower()
         category = cat_map.get(cat_key)
         if category is None:
-            max_order += 10
-            category = Category(name=row.category.strip(), display_order=max_order, is_active=True)
-            db.add(category)
+            deleted_cat = deleted_cat_map.pop(cat_key, None)
+            if deleted_cat is not None:
+                deleted_cat.deleted_at = None
+                deleted_cat.is_active = True
+                category = deleted_cat
+            else:
+                max_order += 10
+                category = Category(name=row.category.strip(), display_order=max_order, is_active=True)
+                db.add(category)
             db.flush()
             cat_map[cat_key] = category
 
-        local_img, img_warn = await _resolve_local_image(row.image_url, storage)
+        local_img, img_warn = _normalize_image_url(row.image_url)
         if img_warn:
             errors.append(f"Item #{idx} ({row.name}): {img_warn}")
 
@@ -554,9 +594,12 @@ async def zomato_menu_import(
             _upsert_product_prices(db, existing, zomato_prices)
             updated += 1
         else:
+            safe_sku = _next_auto_sku() if not sku_norm else (None if sku_norm in all_taken_skus else sku_norm)
+            if sku_norm and safe_sku is None:
+                errors.append(f"Item #{idx} ({row.name}): SKU '{sku_norm}' already used by a deleted item; imported without SKU.")
             new_prod = Product(
                 category_id=category.id,
-                sku=sku_norm,
+                sku=safe_sku,
                 name=row.name.strip(),
                 description=row.description,
                 price=row.price,
@@ -570,8 +613,9 @@ async def zomato_menu_import(
             db.add(new_prod)
             db.flush()
             _upsert_product_prices(db, new_prod, zomato_prices)
-            if sku_norm:
-                sku_map[sku_norm] = new_prod
+            if safe_sku:
+                sku_map[safe_sku] = new_prod
+                all_taken_skus.add(safe_sku)
             name_map[name_key] = new_prod
             imported += 1
 
@@ -633,7 +677,7 @@ def update_product(
     if payload.prices is not None:
         _upsert_product_prices(db, product, payload.prices)
 
-    if "image_url" in update_data and old_image and old_image != product.image_url:
+    if "image_url" in update_data and old_image and old_image.startswith("/uploads/") and old_image != product.image_url:
         storage.delete_image(old_image)
 
     record_audit_log(
