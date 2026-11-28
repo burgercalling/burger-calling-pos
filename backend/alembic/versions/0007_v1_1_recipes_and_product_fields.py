@@ -1,6 +1,6 @@
 """v1.1 add product cost_price, tax_rate, product_recipes, sale_deduction enum & perf indexes
 
-Revision ID: 0007_v1_1_recipes
+Revision ID: 0007_v1_1_recipes_and_product_fields
 Revises: 0006_category_image_url
 Create Date: 2026-11-27 19:10:00.000000
 """
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0007_v1_1_recipes"
+revision: str = "0007_v1_1_recipes_and_product_fields"
 down_revision: Union[str, None] = "0006_category_image_url"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -31,7 +31,7 @@ def upgrade() -> None:
         sa.Column("product_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("ingredient_name", sa.String(length=150), nullable=False),
         sa.Column("quantity_required", sa.Numeric(precision=10, scale=3), nullable=False),
-        sa.Column("unit", sa.String(length=20), server_default="pcs", nullable=False),
+        sa.Column("unit", sa.String(length=20), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["product_id"], ["products.id"], ondelete="CASCADE"),
