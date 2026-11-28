@@ -233,7 +233,7 @@ def build_snapshot_dict(db: Session, created_by: str) -> tuple[dict[str, Any], d
 
     for table_name, model_cls in BACKUP_TABLES:
         try:
-            rows = db.scalars(select(model_cls)).all()
+            rows = db.scalars(select(model_cls)).unique().all()
             serialized = [_row_to_dict(model_cls, r) for r in rows]
             data[table_name] = serialized
             table_counts[table_name] = len(serialized)
