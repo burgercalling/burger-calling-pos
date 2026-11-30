@@ -7,6 +7,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { PrintReportFooter, PrintReportHeader } from "@/components/print/print-report-chrome";
 import { printBusinessReport } from "@/lib/print";
 import { Badge } from "@/components/ui/badge";
+import { usePrinterManager } from "@/lib/printer-manager";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,6 +17,7 @@ import { formatINR } from "@/types/menu";
 import { ORDER_SOURCE_LABELS } from "@/types/pos";
 
 export default function SuperAdminDashboardPage() {
+  const pm = usePrinterManager();
   const { data, isLoading } = useMasterDashboard();
 
   return (

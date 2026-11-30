@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
+import { PrinterStatusCard } from "@/components/pos/printer-status-card";
+import { ThermalPrintPortal } from "@/components/pos/thermal-print-portal";
 import { ThermalReceipt } from "@/components/pos/thermal-receipt";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +35,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { useCategories, useProducts } from "@/hooks/use-menu";
 import { useChargesConfig, useCreateOrder, useCustomerLookup, useReprintOrder, useTodayOrders, useValidateCoupon, useVoidOrder } from "@/hooks/use-pos";
 import { resolveMediaUrl } from "@/lib/api";
+import { executePrintJob, getPrinterState } from "@/lib/printer-manager";
 import { printThermalReceipt } from "@/lib/print";
 import { formatINR, getProductChannelPrice, type Product } from "@/types/menu";
 import { ORDER_SOURCE_LABELS, type OrderReceiptPayload, type OrderType, type PaymentMode } from "@/types/pos";
@@ -286,7 +289,18 @@ export default function PosTerminalPage() {
           setExternalOrderNumber("");
           setTableNumber("");
           setMobileCartOpen(false);
-          printThermalReceipt();
+          const pmState = getPrinterState();
+          if (pmState.settings.printPreviewDefault) {
+            setReceiptPreviewOpen(true);
+          }
+          if (pmState.settings.autoPrintAfterBilling) {
+            executePrintJob({
+              billNumber: receipt.order.bill_number,
+              jobType: "original",
+              printedBy: currentUser?.full_name ?? "Cashier",
+              receiptPayload: receipt,
+            });
+          }
         },
       }
     );
@@ -674,6 +688,11 @@ export default function PosTerminalPage() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <PrinterStatusCard
+              compact
+              printedBy={currentUser?.full_name ?? "Cashier"}
+              onSelectReceiptForPrint={(r) => setActiveReceipt(r)}
+            />
             <Button type="button" size="sm" variant="outline" onClick={() => setTodayBillsOpen(true)}>
               <ReceiptText className="h-4 w-4 sm:mr-1.5" />
               <span className="hidden sm:inline">Today&apos;s Bills</span>
@@ -899,7 +918,16 @@ export default function PosTerminalPage() {
                               onSuccess: (receipt) => {
                                 setActiveReceipt(receipt);
                                 setReceiptPreviewOpen(true);
-                                printThermalReceipt();
+                                const res = executePrintJob({
+                                  billNumber: receipt.order.bill_number,
+                                  jobType: "reprint",
+                                  reprintCount: receipt.order.reprint_count,
+                                  printedBy: currentUser?.full_name ?? "Cashier",
+                                  receiptPayload: receipt,
+                                });
+                                if (!res.ok && res.error) {
+                                  setReprintError(res.error);
+                                }
                               },
                               onError: (err) => setReprintError(err.detail || "Failed to reprint bill."),
                             });
@@ -933,9 +961,7 @@ export default function PosTerminalPage() {
         </Dialog>
       </div>
 
-      <div className="thermal-print-portal">
-        <ThermalReceipt receipt={activeReceipt} includeKot={canPrintKot && printKot} />
-      </div>
+      <ThermalPrintPortal receipt={activeReceipt} includeKot={canPrintKot && printKot} />
     </>
   );
 }

@@ -1,9 +1,9 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, DatabaseBackup, Loader2, Save } from "lucide-react";
+import { ArrowRight, DatabaseBackup, Loader2, Printer, Save } from "lucide-react";
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -17,7 +17,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useGlobalSettings, useUpdateGlobalSettings } from "@/hooks/use-system";
-import type { PrinterWidthMode } from "@/types/pos";
+import { ThermalPrintPortal } from "@/components/pos/thermal-print-portal";
+import { executePrintJob, updatePrinterSettings, usePrinterManager, type PrinterDriverType } from "@/lib/printer-manager";
+import type { OrderReceiptPayload, PrinterWidthMode } from "@/types/pos";
 
 const settingsSchema = z.object({
   brand_name: z.string().trim().min(2).max(150),
@@ -46,6 +48,9 @@ type SettingsFormValues = z.infer<typeof settingsSchema>;
 
 export default function SuperAdminSettingsPage() {
   const { data: settings, isLoading } = useGlobalSettings();
+  const pm = usePrinterManager();
+  const [testReceipt, setTestReceipt] = useState<OrderReceiptPayload | null>(null);
+  const [testPrintStatus, setTestPrintStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const updateMutation = useUpdateGlobalSettings();
   const { register, handleSubmit, setValue, watch, reset } = useForm<SettingsFormValues>({ resolver: zodResolver(settingsSchema) });
 
@@ -80,6 +85,7 @@ export default function SuperAdminSettingsPage() {
   const sampleTotal = sampleSubtotal + sampleTax;
 
   return (
+    <>
     <AppShell>
       {isLoading ? (
         <div className="flex items-center justify-center py-24 text-stone-500"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Loading global settings...</div>
@@ -183,6 +189,176 @@ export default function SuperAdminSettingsPage() {
                   </div>
                 </CardContent>
               </Card>
+              <Card>
+                <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Printer className="h-4 w-4 text-orange-600" />Printer Settings &amp; Test Print</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Default Receipt Printer</Label>
+                      <Input
+                        value={pm.settings.defaultReceiptPrinter}
+                        onChange={(e) => updatePrinterSettings({ defaultReceiptPrinter: e.target.value })}
+                        placeholder="e.g. Epson TM-T82"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Default Report Printer</Label>
+                      <Input
+                        value={pm.settings.defaultReportPrinter}
+                        onChange={(e) => updatePrinterSettings({ defaultReportPrinter: e.target.value })}
+                        placeholder="e.g. System Default / PDF"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Printer Connection / Driver (Future-Ready)</Label>
+                      <Select
+                        value={pm.settings.driverType}
+                        onValueChange={(v) => updatePrinterSettings({ driverType: v as PrinterDriverType })}
+                      >
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="browser">Browser Print Engine (Active)</SelectItem>
+                          <SelectItem value="webusb">WebUSB Thermal (Future)</SelectItem>
+                          <SelectItem value="network">Network / IP ESC-POS (Future)</SelectItem>
+                          <SelectItem value="bluetooth">Bluetooth Thermal (Future)</SelectItem>
+                          <SelectItem value="desktop_agent">Local Print Bridge Agent (Future)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Terminal Paper Width</Label>
+                      <Select
+                        value={pm.settings.paperWidth}
+                        onValueChange={(v) => {
+                          updatePrinterSettings({ paperWidth: v as PrinterWidthMode });
+                          setValue("printer_width_mode", v as PrinterWidthMode);
+                        }}
+                      >
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="80mm">80 mm Thermal</SelectItem>
+                          <SelectItem value="58mm">58 mm Thermal</SelectItem>
+                          <SelectItem value="auto">Auto-Detect</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="flex items-center justify-between rounded-lg border border-stone-200 p-2.5">
+                      <span className="text-xs font-medium">Auto Print Billing</span>
+                      <Switch
+                        checked={pm.settings.autoPrintAfterBilling}
+                        onCheckedChange={(v) => updatePrinterSettings({ autoPrintAfterBilling: v })}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border border-stone-200 p-2.5">
+                      <span className="text-xs font-medium">Auto Print KOT</span>
+                      <Switch
+                        checked={pm.settings.autoPrintKot}
+                        onCheckedChange={(v) => updatePrinterSettings({ autoPrintKot: v })}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border border-stone-200 p-2.5">
+                      <span className="text-xs font-medium">Print Preview Default</span>
+                      <Switch
+                        checked={pm.settings.printPreviewDefault}
+                        onCheckedChange={(v) => updatePrinterSettings({ printPreviewDefault: v })}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3">
+                    <div className="text-xs">
+                      {testPrintStatus && (
+                        <span className={testPrintStatus.ok ? "font-medium text-emerald-700" : "font-medium text-red-600"}>
+                          {testPrintStatus.msg}
+                        </span>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const sample: OrderReceiptPayload = {
+                          cashier_name: "Super Admin (Test)",
+                          is_duplicate: false,
+                          receipt_settings: {
+                            brand_name: brandName,
+                            logo_url: watch("logo_url") ?? null,
+                            receipt_footer: footer || "Test Print Successful!",
+                            tax_enabled: taxEnabled,
+                            tax_label: taxLabel,
+                            tax_rate: String(taxRate),
+                            gstin: gstin || null,
+                            currency_symbol: sym,
+                            printer_width_mode: pm.settings.paperWidth,
+                            outlet_name: "Test Terminal",
+                            outlet_code: "TEST",
+                            outlet_address: "Printer Calibration Check",
+                            outlet_phone: "0000000000",
+                          },
+                          order: {
+                            id: "test-print",
+                            bill_number: "TEST-0001",
+                            bill_date: new Date().toISOString().slice(0, 10),
+                            daily_sequence: 1,
+                            franchise_id: "test",
+                            cashier_id: "test",
+                            customer_id: null,
+                            order_type: "dine_in",
+                            order_source: "dine_in",
+                            external_order_number: null,
+                            customer_name_snapshot: "Test Customer",
+                            table_number: "T-01",
+                            payment_mode: "cash",
+                            subtotal: "250.00",
+                            packing_charge: "0.00",
+                            delivery_charge: "0.00",
+                            service_charge: "0.00",
+                            coupon_id: null,
+                            coupon_code: null,
+                            coupon_discount: "0.00",
+                            discount_amount: "0.00",
+                            tax_amount: sampleTax.toFixed(2),
+                            grand_total: sampleTotal.toFixed(2),
+                            kot_printed: false,
+                            reprint_count: 0,
+                            status: "completed",
+                            created_at: new Date().toISOString(),
+                            customer: null,
+                            items: [
+                              {
+                                id: "item-1",
+                                product_id: "p1",
+                                product_name_snapshot: "Crispy Veg Burger (Test)",
+                                unit_price: "125.00",
+                                quantity: 2,
+                                line_total: "250.00",
+                              },
+                            ],
+                          },
+                        };
+                        setTestReceipt(sample);
+                        const res = executePrintJob({
+                          billNumber: "TEST-0001",
+                          jobType: "test",
+                          printedBy: "Super Admin",
+                          receiptPayload: sample,
+                        });
+                        setTestPrintStatus(
+                          res.ok
+                            ? { ok: true, msg: `Test print sent to ${pm.settings.defaultReceiptPrinter}` }
+                            : { ok: false, msg: res.error ?? "Test print failed" }
+                        );
+                      }}
+                    >
+                      <Printer className="mr-2 h-4 w-4" />
+                      Test Print
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
               <div className="flex items-center justify-end gap-3">
                 {updateMutation.isSuccess && <span className="text-sm font-medium text-emerald-700">Settings saved &amp; audited.</span>}
                 <Button type="submit" disabled={updateMutation.isPending} className="bg-orange-600 hover:bg-orange-700">
@@ -211,5 +387,7 @@ export default function SuperAdminSettingsPage() {
         </div>
       )}
     </AppShell>
+    <ThermalPrintPortal receipt={testReceipt} includeKot={false} />
+    </>
   );
 }

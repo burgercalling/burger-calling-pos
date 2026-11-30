@@ -79,10 +79,15 @@
     display: none !important;
   }
 
-  /* Thermal Receipt Mode: isolate ONLY .thermal-print-portal */
+  /* Thermal Receipt Mode: isolate ONLY .thermal-print-portal (direct child of body) */
   body.printing-thermal {
     margin: 0 !important;
     padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-thermal > *:not(.thermal-print-portal) {
+    display: none !important;
   }
 
   body.printing-thermal .no-print,
@@ -90,7 +95,9 @@
   body.printing-thermal aside,
   body.printing-thermal nav,
   body.printing-thermal header,
-  body.printing-thermal main {
+  body.printing-thermal main,
+  body.printing-thermal [role="dialog"],
+  body.printing-thermal [data-radix-portal] {
     display: none !important;
   }
 

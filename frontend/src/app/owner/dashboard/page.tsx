@@ -7,11 +7,13 @@ import { AppShell } from "@/components/layout/app-shell";
 import { PrintReportFooter, PrintReportHeader } from "@/components/print/print-report-chrome";
 import { printBusinessReport } from "@/lib/print";
 import { Badge } from "@/components/ui/badge";
+import { usePrinterManager, executePrintJob } from "@/lib/printer-manager";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useState } from "react";
+import { ThermalPrintPortal } from "@/components/pos/thermal-print-portal";
 import { ThermalReceipt } from "@/components/pos/thermal-receipt";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useOutletDashboard } from "@/hooks/use-analytics";
@@ -22,6 +24,7 @@ import { formatINR } from "@/types/menu";
 import { ORDER_SOURCE_LABELS } from "@/types/pos";
 
 export default function OwnerDashboardPage() {
+  const pm = usePrinterManager();
   const { data, isLoading } = useOutletDashboard();
   const reprintMutation = useReprintOrder();
   const [reprintReceipt, setReprintReceipt] = useState<OrderReceiptPayload | null>(null);
@@ -63,6 +66,44 @@ export default function OwnerDashboardPage() {
             <Card><CardHeader className="pb-2"><CardTitle className="text-xs font-medium uppercase text-stone-500">Low Stock Alerts</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-amber-700">{data.low_stock_alerts.length}</p></CardContent></Card>
           </div>
 
+
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-stone-500">
+                <Printer className="h-4 w-4 text-orange-600" />
+                Printer &amp; Print Queue Status
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div>
+                <p className="text-xs text-stone-500">Printer Status</p>
+                <p className="mt-0.5 text-sm font-bold uppercase text-stone-900 dark:text-stone-100">
+                  {pm.status.replace("_", " ")} ({pm.settings.paperWidth})
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-stone-500">Pending Print Jobs</p>
+                <p className="mt-0.5 text-sm font-bold text-stone-900 dark:text-stone-100">
+                  {pm.queue.filter((j) => j.status === "waiting" || j.status === "printing").length}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-stone-500">Failed Prints Today</p>
+                <p className="mt-0.5 text-sm font-bold text-red-600">
+                  {pm.queue.filter((j) => j.status === "failed").length}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-stone-500">Last Successful Print</p>
+                <p className="mt-0.5 text-sm font-semibold text-stone-800 dark:text-stone-200">
+                  {pm.lastPrint.lastPrintTime
+                    ? `${pm.lastPrint.lastPrintedBill ?? ""} · ${new Date(pm.lastPrint.lastPrintTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`
+                    : "None yet"}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
 
           {(data.order_source_revenue ?? []).length > 0 && (
             <Card>
@@ -136,7 +177,14 @@ export default function OwnerDashboardPage() {
                                   reprintMutation.mutate(o.id, {
                                     onSuccess: (res) => {
                                       setReprintReceipt(res);
-                                      printThermalReceipt();
+                                      const pj = executePrintJob({
+                                        billNumber: res.order.bill_number,
+                                        jobType: "reprint",
+                                        reprintCount: res.order.reprint_count,
+                                        printedBy: "Franchise Owner",
+                                        receiptPayload: res,
+                                      });
+                                      if (!pj.ok && pj.error) setReprintError(pj.error);
                                     },
                                     onError: (err) => setReprintError(err.detail || "Failed to reprint bill."),
                                   });
@@ -227,9 +275,7 @@ export default function OwnerDashboardPage() {
         </Button>
       </DialogContent>
     </Dialog>
-    <div className="thermal-print-portal">
-      <ThermalReceipt receipt={reprintReceipt} includeKot={false} />
-    </div>
+    <ThermalPrintPortal receipt={reprintReceipt} includeKot={false} />
     </>
   );
 }
