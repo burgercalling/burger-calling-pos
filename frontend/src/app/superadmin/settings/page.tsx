@@ -53,6 +53,9 @@ export default function SuperAdminSettingsPage() {
   const [testReceipt, setTestReceipt] = useState<OrderReceiptPayload | null>(null);
   const [testPrintStatus, setTestPrintStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const updateMutation = useUpdateGlobalSettings();
+  const uploadLogoMutation = useUploadBusinessLogo();
+  const deleteLogoMutation = useDeleteBusinessLogo();
+  const [logoError, setLogoError] = useState<string | null>(null);
   const { register, handleSubmit, setValue, watch, reset } = useForm<SettingsFormValues>({ resolver: zodResolver(settingsSchema) });
 
   useEffect(() => {
