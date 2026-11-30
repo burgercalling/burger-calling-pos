@@ -26,6 +26,7 @@ from app.core.security import verify_password
 from app.models.activity_log import ActivityLog
 from app.models.audit_log import AuditLog
 from app.models.category import Category
+from app.models.coupon import Coupon, CouponUsage
 from app.models.customer import Customer
 from app.models.franchise import Franchise
 from app.models.inventory import InventoryItem, InventoryTransaction
@@ -69,8 +70,10 @@ BACKUP_TABLES: list[tuple[str, Any]] = [
     ("inventory_transactions", InventoryTransaction),
     ("stock_requests", StockRequest),
     ("stock_request_items", StockRequestItem),
+    ("coupons", Coupon),
     ("orders", Order),
     ("order_items", OrderItem),
+    ("coupon_usages", CouponUsage),
     ("activity_logs", ActivityLog),
     ("audit_logs", AuditLog),
 ]

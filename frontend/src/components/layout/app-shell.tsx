@@ -13,6 +13,7 @@ import {
   Receipt,
   Settings,
   Sun,
+  Tag,
   Users,
   UtensilsCrossed,
 } from "lucide-react";
@@ -38,6 +39,7 @@ const NAV_BY_ROLE: Record<UserRole, NavItem[]> = {
     { href: "/superadmin/franchises", label: "Franchises", icon: Building2 },
     { href: "/superadmin/users", label: "Users & Cashiers", icon: Users },
     { href: "/superadmin/menu", label: "Menu & Combos", icon: UtensilsCrossed },
+    { href: "/superadmin/coupons", label: "Coupons & Promos", icon: Tag },
     { href: "/superadmin/inventory", label: "Inventory", icon: Boxes },
     { href: "/superadmin/stock-requests", label: "Stock Requests", icon: PackageCheck },
     { href: "/superadmin/reports", label: "Reports", icon: BarChart3 },

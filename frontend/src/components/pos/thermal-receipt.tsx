@@ -95,8 +95,20 @@ export function ThermalReceipt({ receipt, includeKot }: { receipt: OrderReceiptP
       <div className="thermal-divider" />
       <div className="space-y-0.5 text-[10px]">
         <div className="flex justify-between"><span>Subtotal</span><span>{sym}{order.subtotal}</span></div>
+        {Number.parseFloat(order.packing_charge ?? "0") > 0 && (
+          <div className="flex justify-between"><span>Packing Charge</span><span>{sym}{order.packing_charge}</span></div>
+        )}
+        {Number.parseFloat(order.delivery_charge ?? "0") > 0 && (
+          <div className="flex justify-between"><span>Delivery Charge</span><span>{sym}{order.delivery_charge}</span></div>
+        )}
+        {Number.parseFloat(order.service_charge ?? "0") > 0 && (
+          <div className="flex justify-between"><span>Service Charge</span><span>{sym}{order.service_charge}</span></div>
+        )}
         {Number.parseFloat(order.discount_amount) > 0 && (
           <div className="flex justify-between"><span>Discount</span><span>-{sym}{order.discount_amount}</span></div>
+        )}
+        {Number.parseFloat(order.coupon_discount ?? "0") > 0 && (
+          <div className="flex justify-between"><span>Coupon ({order.coupon_code})</span><span>-{sym}{order.coupon_discount}</span></div>
         )}
         {receipt_settings.tax_enabled && (
           <div className="flex justify-between">

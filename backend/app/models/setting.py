@@ -3,7 +3,7 @@ import uuid
 from decimal import Decimal
 
 from sqlalchemy import Boolean, Enum, ForeignKey, Numeric, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -96,6 +96,30 @@ class Setting(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Boolean,
         default=True,
         server_default="true",
+        nullable=False,
+    )
+    packing_charge_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default="true",
+        nullable=False,
+    )
+    default_packing_charge: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        default=Decimal("0.00"),
+        server_default="0.00",
+        nullable=False,
+    )
+    packing_charge_taxable: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False,
+    )
+    packing_defaults_json: Mapped[dict] = mapped_column(
+        JSONB,
+        default=lambda: {"dine_in": "0.00", "takeaway": "0.00", "swiggy": "0.00", "zomato": "0.00"},
+        server_default='{"dine_in": "0.00", "takeaway": "0.00", "swiggy": "0.00", "zomato": "0.00"}',
         nullable=False,
     )
 

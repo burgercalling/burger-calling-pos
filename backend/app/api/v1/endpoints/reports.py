@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.category import Category
+from app.models.coupon import Coupon, CouponUsage
+from app.models.customer import Customer
 from app.models.franchise import Franchise
 from app.models.inventory import InventoryItem, InventoryTransaction
 from app.models.order import Order, OrderItem, OrderStatus
@@ -23,6 +25,15 @@ from app.models.product import Product
 from app.models.stock_request import StockRequest, StockRequestItem
 from app.models.user import User, UserRole
 from app.schemas.analytics import (
+    CashierPerformanceRow,
+    CategorySalesRow,
+    CouponReportRow,
+    CustomerReportRow,
+    HourlySalesRow,
+    MarketplaceSettlementRow,
+    OrderTimelineRow,
+    PackingChargeReportRow,
+    PaymentBySourceRow,
     DailySalesRow,
     InventoryReportRow,
     MonthlySalesRow,
@@ -492,4 +503,493 @@ def stock_request_report(
         return _csv_response(f"stock-requests-{s_date}-to-{e_date}.csv", headers, table_rows)
     if format == "xlsx":
         return _xlsx_response(f"stock-requests-{s_date}-to-{e_date}.xlsx", "Stock Requests", headers, table_rows)
+    return data
+
+
+@router.get("/payment-by-source")
+def payment_by_source_report(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    franchise_id: UUID | None = Query(default=None),
+    order_source: str | None = Query(default=None),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    s_date, e_date = _resolve_dates(start_date, end_date)
+    filters = [Order.status == OrderStatus.COMPLETED, Order.bill_date >= s_date, Order.bill_date <= e_date]
+    if scoped_franchise is not None:
+        filters.append(Order.franchise_id == scoped_franchise)
+    if order_source and order_source.strip():
+        filters.append(Order.order_source == order_source.strip().lower())
+
+    rows = db.execute(
+        select(
+            Order.order_source,
+            Order.payment_mode,
+            func.count(Order.id).label("order_count"),
+            func.coalesce(func.sum(Order.grand_total), Decimal("0.00")).label("total_amount"),
+        ).where(*filters).group_by(Order.order_source, Order.payment_mode).order_by(Order.order_source.asc(), func.sum(Order.grand_total).desc())
+    ).all()
+
+    data = [
+        PaymentBySourceRow(
+            order_source=r.order_source,
+            payment_mode=r.payment_mode.value,
+            order_count=int(r.order_count),
+            total_amount=Decimal(r.total_amount),
+        )
+        for r in rows
+    ]
+    headers = ["Order Source", "Payment Mode", "Orders", "Total Amount (INR)"]
+    table_rows = [[d.order_source.upper(), d.payment_mode.upper(), d.order_count, float(d.total_amount)] for d in data]
+    if format == "csv":
+        return _csv_response(f"payment-by-source-{s_date}-to-{e_date}.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response(f"payment-by-source-{s_date}-to-{e_date}.xlsx", "Payment By Source", headers, table_rows)
+    return data
+
+
+@router.get("/marketplace-settlement")
+def marketplace_settlement_report(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    franchise_id: UUID | None = Query(default=None),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    s_date, e_date = _resolve_dates(start_date, end_date)
+    filters = [
+        Order.status == OrderStatus.COMPLETED,
+        Order.bill_date >= s_date,
+        Order.bill_date <= e_date,
+        Order.order_source.in_(["swiggy", "zomato", "dine_in", "takeaway"]),
+    ]
+    if scoped_franchise is not None:
+        filters.append(Order.franchise_id == scoped_franchise)
+
+    rows = db.execute(
+        select(
+            Order.order_source,
+            func.count(Order.id).label("total_orders"),
+            func.coalesce(func.sum(Order.subtotal), Decimal("0.00")).label("gross_sales"),
+            func.coalesce(func.sum(Order.packing_charge), Decimal("0.00")).label("packing_charges"),
+            func.coalesce(func.sum(Order.discount_amount), Decimal("0.00")).label("discounts"),
+            func.coalesce(func.sum(Order.coupon_discount), Decimal("0.00")).label("coupon_discounts"),
+            func.coalesce(func.sum(Order.grand_total), Decimal("0.00")).label("net_sales"),
+        ).where(*filters).group_by(Order.order_source).order_by(func.sum(Order.grand_total).desc())
+    ).all()
+
+    data = [
+        MarketplaceSettlementRow(
+            order_source=r.order_source,
+            total_orders=int(r.total_orders),
+            gross_sales=Decimal(r.gross_sales),
+            packing_charges=Decimal(r.packing_charges),
+            discounts=Decimal(r.discounts),
+            coupon_discounts=Decimal(r.coupon_discounts),
+            net_sales=Decimal(r.net_sales),
+        )
+        for r in rows
+    ]
+    headers = ["Order Source", "Total Orders", "Gross Sales (INR)", "Packing Charges (INR)", "Discounts (INR)", "Coupon Discounts (INR)", "Net Sales (INR)"]
+    table_rows = [[d.order_source.upper(), d.total_orders, float(d.gross_sales), float(d.packing_charges), float(d.discounts), float(d.coupon_discounts), float(d.net_sales)] for d in data]
+    if format == "csv":
+        return _csv_response(f"marketplace-settlement-{s_date}-to-{e_date}.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response(f"marketplace-settlement-{s_date}-to-{e_date}.xlsx", "Settlement", headers, table_rows)
+    return data
+
+
+@router.get("/packing-charges")
+def packing_charges_report(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    franchise_id: UUID | None = Query(default=None),
+    order_source: str | None = Query(default=None),
+    group_by: Literal["daily", "monthly", "source", "cashier", "outlet"] = Query(default="daily"),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    s_date, e_date = _resolve_dates(start_date, end_date)
+    filters = [Order.status == OrderStatus.COMPLETED, Order.bill_date >= s_date, Order.bill_date <= e_date, Order.packing_charge > Decimal("0.00")]
+    if scoped_franchise is not None:
+        filters.append(Order.franchise_id == scoped_franchise)
+    if order_source and order_source.strip():
+        filters.append(Order.order_source == order_source.strip().lower())
+
+    period_col = func.to_char(Order.bill_date, "YYYY-MM") if group_by == "monthly" else func.to_char(Order.bill_date, "YYYY-MM-DD")
+    if group_by in ("source", "cashier", "outlet"):
+        period_expr = func.literal(f"{s_date} to {e_date}")
+    else:
+        period_expr = period_col
+
+    outlet_expr = func.literal("ALL") if group_by in ("source", "cashier") else Franchise.outlet_code
+    source_expr = func.literal("ALL") if group_by in ("cashier", "outlet") else Order.order_source
+    cashier_expr = User.full_name if group_by == "cashier" else func.literal("ALL")
+
+    group_cols = [c for c in (
+        period_expr if group_by in ("daily", "monthly") else None,
+        Franchise.outlet_code if group_by in ("daily", "monthly", "outlet") else None,
+        Order.order_source if group_by in ("daily", "monthly", "source") else None,
+        User.full_name if group_by == "cashier" else None,
+    ) if c is not None]
+
+    rows = db.execute(
+        select(
+            period_expr.label("period"),
+            outlet_expr.label("outlet_code"),
+            source_expr.label("order_source"),
+            cashier_expr.label("cashier_name"),
+            func.count(Order.id).label("order_count"),
+            func.coalesce(func.sum(Order.packing_charge), Decimal("0.00")).label("packing_charges"),
+        )
+        .join(Franchise, Franchise.id == Order.franchise_id)
+        .join(User, User.id == Order.cashier_id)
+        .where(*filters)
+        .group_by(*group_cols)
+        .order_by(func.coalesce(func.sum(Order.packing_charge), Decimal("0.00")).desc())
+    ).all()
+
+    data = [
+        PackingChargeReportRow(
+            period=str(r.period),
+            outlet_code=str(r.outlet_code),
+            order_source=str(r.order_source),
+            cashier_name=str(r.cashier_name),
+            order_count=int(r.order_count),
+            packing_charges=Decimal(r.packing_charges),
+        )
+        for r in rows
+    ]
+    headers = ["Period", "Outlet", "Order Source", "Cashier", "Orders", "Packing Charges (INR)"]
+    table_rows = [[d.period, d.outlet_code, d.order_source.upper(), d.cashier_name, d.order_count, float(d.packing_charges)] for d in data]
+    if format == "csv":
+        return _csv_response(f"packing-charges-{group_by}-{s_date}-to-{e_date}.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response(f"packing-charges-{group_by}-{s_date}-to-{e_date}.xlsx", "Packing Charges", headers, table_rows)
+    return data
+
+
+@router.get("/hourly-sales")
+def hourly_sales_report(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    franchise_id: UUID | None = Query(default=None),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    s_date, e_date = _resolve_dates(start_date, end_date)
+    filters = [Order.status == OrderStatus.COMPLETED, Order.bill_date >= s_date, Order.bill_date <= e_date]
+    if scoped_franchise is not None:
+        filters.append(Order.franchise_id == scoped_franchise)
+
+    hour_expr = func.extract("hour", func.timezone("Asia/Kolkata", Order.created_at))
+    rows = db.execute(
+        select(
+            hour_expr.label("hr"),
+            func.count(Order.id).label("order_count"),
+            func.coalesce(func.sum(Order.grand_total), Decimal("0.00")).label("revenue"),
+        ).where(*filters).group_by(hour_expr).order_by(hour_expr.asc())
+    ).all()
+
+    data = [
+        HourlySalesRow(
+            hour_of_day=int(r.hr),
+            hour_label=f"{int(r.hr):02d}:00 - {int(r.hr):02d}:59",
+            order_count=int(r.order_count),
+            revenue=Decimal(r.revenue),
+        )
+        for r in rows
+    ]
+    headers = ["Hour", "Orders", "Revenue (INR)"]
+    table_rows = [[d.hour_label, d.order_count, float(d.revenue)] for d in data]
+    if format == "csv":
+        return _csv_response(f"hourly-sales-{s_date}-to-{e_date}.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response(f"hourly-sales-{s_date}-to-{e_date}.xlsx", "Peak Hours", headers, table_rows)
+    return data
+
+
+@router.get("/category-sales")
+def category_sales_report(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    franchise_id: UUID | None = Query(default=None),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    s_date, e_date = _resolve_dates(start_date, end_date)
+    filters = [Order.status == OrderStatus.COMPLETED, Order.bill_date >= s_date, Order.bill_date <= e_date]
+    if scoped_franchise is not None:
+        filters.append(Order.franchise_id == scoped_franchise)
+
+    rows = db.execute(
+        select(
+            Category.id,
+            Category.name,
+            func.coalesce(func.sum(OrderItem.quantity), 0).label("qty_sold"),
+            func.coalesce(func.sum(OrderItem.line_total), Decimal("0.00")).label("total_revenue"),
+        )
+        .join(Product, Product.category_id == Category.id)
+        .join(OrderItem, OrderItem.product_id == Product.id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(*filters)
+        .group_by(Category.id, Category.name)
+        .order_by(func.sum(OrderItem.line_total).desc())
+    ).all()
+
+    data = [
+        CategorySalesRow(category_id=r.id, category_name=r.name, qty_sold=int(r.qty_sold), total_revenue=Decimal(r.total_revenue))
+        for r in rows
+    ]
+    headers = ["Category", "Qty Sold", "Revenue (INR)"]
+    table_rows = [[d.category_name, d.qty_sold, float(d.total_revenue)] for d in data]
+    if format == "csv":
+        return _csv_response(f"category-sales-{s_date}-to-{e_date}.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response(f"category-sales-{s_date}-to-{e_date}.xlsx", "Category Sales", headers, table_rows)
+    return data
+
+
+@router.get("/cashier-performance")
+def cashier_performance_report(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    franchise_id: UUID | None = Query(default=None),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    s_date, e_date = _resolve_dates(start_date, end_date)
+    filters = [Order.status == OrderStatus.COMPLETED, Order.bill_date >= s_date, Order.bill_date <= e_date]
+    if scoped_franchise is not None:
+        filters.append(Order.franchise_id == scoped_franchise)
+
+    rows = db.execute(
+        select(
+            User.id,
+            User.full_name,
+            User.username,
+            User.last_login_at,
+            func.count(Order.id).label("bills_created"),
+            func.coalesce(func.sum(Order.grand_total), Decimal("0.00")).label("total_revenue"),
+        )
+        .join(Order, Order.cashier_id == User.id)
+        .where(*filters)
+        .group_by(User.id, User.full_name, User.username, User.last_login_at)
+        .order_by(func.sum(Order.grand_total).desc())
+    ).all()
+
+    data = [
+        CashierPerformanceRow(
+            cashier_id=r.id,
+            cashier_name=r.full_name,
+            username=r.username,
+            bills_created=int(r.bills_created),
+            total_revenue=Decimal(r.total_revenue),
+            average_bill=(Decimal(r.total_revenue) / int(r.bills_created)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if r.bills_created else Decimal("0.00"),
+            last_login_at=r.last_login_at,
+        )
+        for r in rows
+    ]
+    headers = ["Cashier Name", "Username", "Bills Created", "Total Revenue (INR)", "Average Bill (INR)", "Last Login"]
+    table_rows = [[d.cashier_name, d.username, d.bills_created, float(d.total_revenue), float(d.average_bill), d.last_login_at.isoformat() if d.last_login_at else ""] for d in data]
+    if format == "csv":
+        return _csv_response(f"cashier-performance-{s_date}-to-{e_date}.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response(f"cashier-performance-{s_date}-to-{e_date}.xlsx", "Cashier Report", headers, table_rows)
+    return data
+
+
+@router.get("/customers")
+def customers_report(
+    franchise_id: UUID | None = Query(default=None),
+    search: str | None = Query(default=None),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    filters = []
+    if scoped_franchise is not None:
+        filters.append(Customer.franchise_id == scoped_franchise)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        filters.append((Customer.phone.ilike(term)) | (Customer.name.ilike(term)))
+
+    rows = db.execute(
+        select(
+            Customer.id,
+            Customer.name,
+            Customer.phone,
+            Franchise.outlet_code,
+            Customer.total_orders,
+            Customer.total_spent,
+            Customer.updated_at,
+        )
+        .join(Franchise, Franchise.id == Customer.franchise_id)
+        .where(*filters)
+        .order_by(Customer.total_spent.desc())
+        .limit(200)
+    ).all()
+
+    data = [
+        CustomerReportRow(
+            customer_id=r.id,
+            name=r.name,
+            phone=r.phone,
+            outlet_code=r.outlet_code,
+            total_orders=int(r.total_orders),
+            total_spent=Decimal(r.total_spent),
+            customer_type="Repeat" if int(r.total_orders) > 1 else "New",
+            last_visit_at=r.updated_at,
+        )
+        for r in rows
+    ]
+    headers = ["Name", "Phone", "Outlet", "Total Orders", "Total Spent (INR)", "Segment", "Last Visit"]
+    table_rows = [[d.name or "Guest", d.phone, d.outlet_code, d.total_orders, float(d.total_spent), d.customer_type, d.last_visit_at.isoformat()] for d in data]
+    if format == "csv":
+        return _csv_response("customers-report.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response("customers-report.xlsx", "Customers", headers, table_rows)
+    return data
+
+
+@router.get("/coupons")
+def coupons_report(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    franchise_id: UUID | None = Query(default=None),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    s_date, e_date = _resolve_dates(start_date, end_date)
+    filters = [
+        Order.status == OrderStatus.COMPLETED,
+        Order.bill_date >= s_date,
+        Order.bill_date <= e_date,
+        Order.coupon_id.isnot(None),
+    ]
+    if scoped_franchise is not None:
+        filters.append(Order.franchise_id == scoped_franchise)
+
+    rows = db.execute(
+        select(
+            Coupon.id,
+            Coupon.code,
+            Coupon.coupon_type,
+            func.count(Order.id).label("used_count"),
+            func.coalesce(func.sum(Order.coupon_discount), Decimal("0.00")).label("total_discount"),
+            func.coalesce(func.sum(Order.grand_total), Decimal("0.00")).label("revenue_generated"),
+        )
+        .join(Order, Order.coupon_id == Coupon.id)
+        .where(*filters)
+        .group_by(Coupon.id, Coupon.code, Coupon.coupon_type)
+        .order_by(func.count(Order.id).desc())
+    ).all()
+
+    data = [
+        CouponReportRow(
+            coupon_id=r.id,
+            code=r.code,
+            coupon_type=r.coupon_type,
+            used_count=int(r.used_count),
+            total_discount_given=Decimal(r.total_discount),
+            revenue_generated=Decimal(r.revenue_generated),
+        )
+        for r in rows
+    ]
+    headers = ["Coupon Code", "Type", "Uses", "Total Discount (INR)", "Revenue Generated (INR)"]
+    table_rows = [[d.code, d.coupon_type, d.used_count, float(d.total_discount_given), float(d.revenue_generated)] for d in data]
+    if format == "csv":
+        return _csv_response(f"coupons-report-{s_date}-to-{e_date}.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response(f"coupons-report-{s_date}-to-{e_date}.xlsx", "Coupon Performance", headers, table_rows)
+    return data
+
+
+@router.get("/orders")
+def orders_timeline_report(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    franchise_id: UUID | None = Query(default=None),
+    order_source: str | None = Query(default=None),
+    order_status: OrderStatus | None = Query(default=None),
+    search: str | None = Query(default=None),
+    format: Literal["json", "csv", "xlsx"] = Query(default="json"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scoped_franchise = _require_report_scope(franchise_id, current_user)
+    s_date, e_date = _resolve_dates(start_date, end_date)
+    filters = [Order.bill_date >= s_date, Order.bill_date <= e_date]
+    if scoped_franchise is not None:
+        filters.append(Order.franchise_id == scoped_franchise)
+    if order_source and order_source.strip():
+        filters.append(Order.order_source == order_source.strip().lower())
+    if order_status is not None:
+        filters.append(Order.status == order_status)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        filters.append((Order.bill_number.ilike(term)) | (Order.external_order_number.ilike(term)))
+
+    rows = db.execute(
+        select(
+            Order.id,
+            Order.bill_number,
+            Order.bill_date,
+            Franchise.outlet_code,
+            Order.order_source,
+            Order.payment_mode,
+            Order.status,
+            Order.subtotal,
+            Order.packing_charge,
+            Order.discount_amount,
+            Order.coupon_discount,
+            Order.grand_total,
+            Order.created_at,
+        )
+        .join(Franchise, Franchise.id == Order.franchise_id)
+        .where(*filters)
+        .order_by(Order.created_at.desc())
+        .limit(250)
+    ).all()
+
+    data = [
+        OrderTimelineRow(
+            id=r.id,
+            bill_number=r.bill_number,
+            bill_date=r.bill_date,
+            outlet_code=r.outlet_code,
+            order_source=r.order_source,
+            payment_mode=r.payment_mode.value,
+            status=r.status.value,
+            subtotal=Decimal(r.subtotal),
+            packing_charge=Decimal(r.packing_charge),
+            discount_amount=Decimal(r.discount_amount),
+            coupon_discount=Decimal(r.coupon_discount),
+            grand_total=Decimal(r.grand_total),
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+    headers = ["Bill #", "Date", "Outlet", "Source", "Payment", "Status", "Subtotal", "Packing", "Discount", "Coupon", "Grand Total"]
+    table_rows = [[d.bill_number, d.bill_date.isoformat(), d.outlet_code, d.order_source.upper(), d.payment_mode.upper(), d.status.upper(), float(d.subtotal), float(d.packing_charge), float(d.discount_amount), float(d.coupon_discount), float(d.grand_total)] for d in data]
+    if format == "csv":
+        return _csv_response(f"orders-report-{s_date}-to-{e_date}.csv", headers, table_rows)
+    if format == "xlsx":
+        return _xlsx_response(f"orders-report-{s_date}-to-{e_date}.xlsx", "Orders Timeline", headers, table_rows)
     return data

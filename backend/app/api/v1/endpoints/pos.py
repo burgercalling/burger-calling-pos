@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.api.deps import get_current_user, require_permission
 from app.db.session import get_db
 from app.models.activity_log import ActivityLog
+from app.models.coupon import Coupon, CouponUsage
 from app.models.customer import Customer
 from app.models.inventory import InventoryChangeType, InventoryItem, InventoryTransaction
 from app.models.order import Order, OrderItem, OrderStatus, OrderType, PaymentMode
@@ -26,6 +27,7 @@ from app.schemas.pos import (
 )
 from app.services.audit import get_client_ip, record_audit_log
 from app.services.billing import generate_atomic_bill_number, get_effective_setting
+from app.services.coupon_service import evaluate_coupon_for_cart
 
 router = APIRouter(prefix="/pos", tags=["POS Billing"])
 
@@ -69,8 +71,30 @@ def _build_receipt_settings(order: Order, setting: Setting) -> ReceiptSettingsPa
         outlet_code=order.franchise.outlet_code,
         outlet_address=order.franchise.address,
         outlet_phone=order.franchise.phone,
+        packing_charge_taxable=setting.packing_charge_taxable,
     )
 
+
+
+@router.get("/charges-config")
+def get_pos_charges_config(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.franchise_id is None:
+        return {
+            "packing_charge_enabled": True,
+            "default_packing_charge": "0.00",
+            "packing_charge_taxable": False,
+            "packing_defaults_json": {"dine_in": "0.00", "takeaway": "0.00", "swiggy": "0.00", "zomato": "0.00"},
+        }
+    setting = get_effective_setting(db, current_user.franchise_id)
+    return {
+        "packing_charge_enabled": setting.packing_charge_enabled,
+        "default_packing_charge": str(setting.default_packing_charge),
+        "packing_charge_taxable": setting.packing_charge_taxable,
+        "packing_defaults_json": setting.packing_defaults_json or {"dine_in": "0.00", "takeaway": "0.00", "swiggy": "0.00", "zomato": "0.00"},
+    }
 
 @router.post("/orders", response_model=OrderReceiptResponse, status_code=status.HTTP_201_CREATED)
 def create_pos_order(
@@ -108,11 +132,13 @@ def create_pos_order(
 
     subtotal = Decimal("0.00")
     order_items_to_create: list[OrderItem] = []
+    cart_lines_for_coupon: list[tuple[Product, Decimal, int]] = []
     ingredient_needs: dict[str, list[tuple[Decimal, str]]] = defaultdict(list)
 
     for line in payload.items:
         prod = product_map[line.product_id]
         unit_price = _resolve_channel_price(prod, effective_source)
+        cart_lines_for_coupon.append((prod, unit_price, line.quantity))
         line_total = (unit_price * line.quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         subtotal += line_total
         order_items_to_create.append(
@@ -141,13 +167,35 @@ def create_pos_order(
     if discount_amount > subtotal:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Discount cannot exceed subtotal")
 
-    taxable_amount = subtotal - discount_amount
+    applied_coupon: Coupon | None = None
+    coupon_discount = Decimal("0.00")
+    if payload.coupon_code and payload.coupon_code.strip():
+        applied_coupon, coupon_discount, _ = evaluate_coupon_for_cart(
+            db,
+            code=payload.coupon_code,
+            franchise_id=franchise_id,
+            order_source=effective_source,
+            customer_phone=payload.customer_phone,
+            cart_lines=cart_lines_for_coupon,
+            lock_coupon=True,
+        )
+        if discount_amount + coupon_discount > subtotal:
+            coupon_discount = max(Decimal("0.00"), subtotal - discount_amount)
+
+    packing_charge = payload.packing_charge.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    delivery_charge = payload.delivery_charge.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    service_charge = payload.service_charge.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if not setting.packing_charge_enabled:
+        packing_charge = Decimal("0.00")
+
+    net_items = max(Decimal("0.00"), subtotal - discount_amount - coupon_discount)
+    taxable_amount = net_items + delivery_charge + service_charge + (packing_charge if setting.packing_charge_taxable else Decimal("0.00"))
     tax_amount = (
         (taxable_amount * setting.tax_rate / Decimal("100.00")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if setting.tax_enabled
         else Decimal("0.00")
     )
-    grand_total = (taxable_amount + tax_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    grand_total = (net_items + packing_charge + delivery_charge + service_charge + tax_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     kot_allowed = "pos:print_kot" in (current_user.permissions or [])
     kot_printed = bool(payload.print_kot and kot_allowed)
@@ -187,6 +235,12 @@ def create_pos_order(
         table_number=payload.table_number,
         payment_mode=payload.payment_mode,
         subtotal=subtotal,
+        packing_charge=packing_charge,
+        delivery_charge=delivery_charge,
+        service_charge=service_charge,
+        coupon_id=applied_coupon.id if applied_coupon else None,
+        coupon_code=applied_coupon.code if applied_coupon else None,
+        coupon_discount=coupon_discount,
         discount_amount=discount_amount,
         tax_amount=tax_amount,
         grand_total=grand_total,
@@ -200,6 +254,18 @@ def create_pos_order(
     for oi in order_items_to_create:
         oi.order_id = order.id
         db.add(oi)
+
+    if applied_coupon is not None:
+        applied_coupon.used_count += 1
+        db.add(
+            CouponUsage(
+                coupon_id=applied_coupon.id,
+                order_id=order.id,
+                franchise_id=franchise_id,
+                customer_id=customer_id,
+                discount_amount=coupon_discount,
+            )
+        )
 
     # Automatic Recipe / BOM Inventory Deduction
     if ingredient_needs:
@@ -301,6 +367,17 @@ def void_pos_order(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Order is already voided")
 
     order.status = OrderStatus.VOIDED
+
+    if order.coupon_id is not None:
+        used_coupon = db.scalar(select(Coupon).where(Coupon.id == order.coupon_id).with_for_update())
+        if used_coupon is not None and used_coupon.used_count > 0:
+            used_coupon.used_count -= 1
+
+    if order.customer_id is not None:
+        cust = db.scalar(select(Customer).where(Customer.id == order.customer_id).with_for_update())
+        if cust is not None:
+            cust.total_orders = max(0, cust.total_orders - 1)
+            cust.total_spent = max(Decimal("0.00"), cust.total_spent - order.grand_total)
 
     # Restore BOM-deducted inventory atomically (preventing duplicate restoration)
     already_restored = db.scalar(

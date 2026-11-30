@@ -26,6 +26,10 @@ class SettingResponse(BaseModel):
     timezone: str
     printer_width_mode: PrinterWidthMode
     default_kot_enabled: bool
+    packing_charge_enabled: bool = True
+    default_packing_charge: Decimal = Decimal("0.00")
+    packing_charge_taxable: bool = False
+    packing_defaults_json: dict[str, str] = Field(default_factory=lambda: {"dine_in": "0.00", "takeaway": "0.00", "swiggy": "0.00", "zomato": "0.00"})
     updated_at: datetime
 
 
@@ -45,6 +49,10 @@ class SettingUpdate(BaseModel):
     timezone: str | None = Field(default=None, min_length=2, max_length=64)
     printer_width_mode: PrinterWidthMode | None = None
     default_kot_enabled: bool | None = None
+    packing_charge_enabled: bool | None = None
+    default_packing_charge: Decimal | None = Field(default=None, ge=Decimal("0.00"), max_digits=10, decimal_places=2)
+    packing_charge_taxable: bool | None = None
+    packing_defaults_json: dict[str, str] | None = None
 
 
 class AuditLogResponse(BaseModel):

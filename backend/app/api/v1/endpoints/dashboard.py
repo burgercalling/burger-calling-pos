@@ -18,6 +18,7 @@ from app.models.user import User, UserRole
 from app.schemas.analytics import (
     BestSellingProductRow,
     LowStockAlertRow,
+    OrderSourceRevenueItem,
     MasterDashboardResponse,
     OutletDashboardResponse,
     OutletLeaderboardRow,
@@ -174,6 +175,29 @@ def get_outlet_dashboard(
         for a in activity_rows
     ]
 
+    src_rows = db.execute(
+        select(
+            Order.order_source,
+            func.count(Order.id).label("cnt"),
+            func.coalesce(func.sum(Order.grand_total), Decimal("0.00")).label("rev"),
+            func.coalesce(func.sum(Order.packing_charge), Decimal("0.00")).label("pack"),
+        ).where(
+            Order.franchise_id == target_franchise_id,
+            Order.bill_date == today_date,
+            Order.status == OrderStatus.COMPLETED,
+        ).group_by(Order.order_source)
+    ).all()
+    src_map = {r.order_source: r for r in src_rows}
+    order_source_revenue = [
+        OrderSourceRevenueItem(
+            order_source=src,
+            order_count=int(src_map[src].cnt) if src in src_map else 0,
+            revenue=Decimal(src_map[src].rev) if src in src_map else Decimal("0.00"),
+            packing_charges=Decimal(src_map[src].pack) if src in src_map else Decimal("0.00"),
+        )
+        for src in ("dine_in", "takeaway", "swiggy", "zomato")
+    ]
+
     return OutletDashboardResponse(
         bill_date=today_date, today_sales=today_sales, today_orders=today_orders,
         avg_order_value=avg_order_value, yesterday_sales=yesterday_sales,
@@ -184,6 +208,7 @@ def get_outlet_dashboard(
         low_stock_alerts=low_stock_alerts,
         best_selling_products=best_selling_products,
         recent_activity=recent_activity,
+        order_source_revenue=order_source_revenue,
     )
 
 
@@ -311,6 +336,28 @@ def get_master_dashboard(
         for a in activity_rows
     ]
 
+    src_rows_m = db.execute(
+        select(
+            Order.order_source,
+            func.count(Order.id).label("cnt"),
+            func.coalesce(func.sum(Order.grand_total), Decimal("0.00")).label("rev"),
+            func.coalesce(func.sum(Order.packing_charge), Decimal("0.00")).label("pack"),
+        ).where(
+            Order.bill_date == today_date,
+            Order.status == OrderStatus.COMPLETED,
+        ).group_by(Order.order_source)
+    ).all()
+    src_map_m = {r.order_source: r for r in src_rows_m}
+    order_source_revenue_m = [
+        OrderSourceRevenueItem(
+            order_source=src,
+            order_count=int(src_map_m[src].cnt) if src in src_map_m else 0,
+            revenue=Decimal(src_map_m[src].rev) if src in src_map_m else Decimal("0.00"),
+            packing_charges=Decimal(src_map_m[src].pack) if src in src_map_m else Decimal("0.00"),
+        )
+        for src in ("dine_in", "takeaway", "swiggy", "zomato")
+    ]
+
     return MasterDashboardResponse(
         bill_date=today_date, network_today_sales=Decimal(network_agg[0]),
         network_today_orders=int(network_agg[1]), active_outlets_count=int(active_outlets_count),
@@ -322,4 +369,5 @@ def get_master_dashboard(
         recent_orders=recent_orders,
         best_selling_products=best_selling_products,
         recent_activity=recent_activity,
+        order_source_revenue=order_source_revenue_m,
     )

@@ -36,6 +36,13 @@ export interface RecentActivityRow {
   created_at: string;
 }
 
+export interface OrderSourceRevenueItem {
+  order_source: string;
+  order_count: number;
+  revenue: string;
+  packing_charges: string;
+}
+
 export interface OutletDashboardData {
   bill_date: string;
   today_sales: string;
@@ -47,6 +54,7 @@ export interface OutletDashboardData {
   low_stock_alerts: LowStockAlertRow[];
   best_selling_products: BestSellingProductRow[];
   recent_activity: RecentActivityRow[];
+  order_source_revenue: OrderSourceRevenueItem[];
 }
 
 export interface OutletLeaderboardRow {
@@ -70,6 +78,7 @@ export interface MasterDashboardData {
   recent_orders: RecentOrderRow[];
   best_selling_products: BestSellingProductRow[];
   recent_activity: RecentActivityRow[];
+  order_source_revenue: OrderSourceRevenueItem[];
 }
 
 export interface DailySalesRow {
@@ -141,4 +150,90 @@ export interface StockRequestReportRow {
   approved_qty_total: string;
   created_at: string;
   delivered_at: string | null;
+}
+
+export interface PaymentBySourceRow {
+  order_source: string;
+  payment_mode: string;
+  order_count: number;
+  total_amount: string;
+}
+
+export interface MarketplaceSettlementRow {
+  order_source: string;
+  total_orders: number;
+  gross_sales: string;
+  packing_charges: string;
+  discounts: string;
+  coupon_discounts: string;
+  net_sales: string;
+}
+
+export interface PackingChargeReportRow {
+  period: string;
+  outlet_code: string;
+  order_source: string;
+  cashier_name: string;
+  order_count: number;
+  packing_charges: string;
+}
+
+export interface HourlySalesRow {
+  hour_of_day: number;
+  hour_label: string;
+  order_count: number;
+  revenue: string;
+}
+
+export interface CategorySalesRow {
+  category_id: string;
+  category_name: string;
+  qty_sold: number;
+  total_revenue: string;
+}
+
+export interface CashierPerformanceRow {
+  cashier_id: string;
+  cashier_name: string;
+  username: string;
+  bills_created: number;
+  total_revenue: string;
+  average_bill: string;
+  last_login_at: string | null;
+}
+
+export interface CustomerReportRow {
+  customer_id: string;
+  name: string | null;
+  phone: string;
+  outlet_code: string;
+  total_orders: number;
+  total_spent: string;
+  customer_type: string;
+  last_visit_at: string;
+}
+
+export interface CouponReportRow {
+  coupon_id: string;
+  code: string;
+  coupon_type: string;
+  used_count: number;
+  total_discount_given: string;
+  revenue_generated: string;
+}
+
+export interface OrderTimelineRow {
+  id: string;
+  bill_number: string;
+  bill_date: string;
+  outlet_code: string;
+  order_source: string;
+  payment_mode: string;
+  status: string;
+  subtotal: string;
+  packing_charge: string;
+  discount_amount: string;
+  coupon_discount: string;
+  grand_total: string;
+  created_at: string;
 }

@@ -16,6 +16,10 @@ export interface PosSetting {
   timezone: string;
   printer_width_mode: PrinterWidthMode;
   default_kot_enabled: boolean;
+  packing_charge_enabled: boolean;
+  default_packing_charge: string;
+  packing_charge_taxable: boolean;
+  packing_defaults_json: Record<string, string>;
   updated_at: string;
 }
 

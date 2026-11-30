@@ -63,6 +63,33 @@ export default function OwnerDashboardPage() {
             <Card><CardHeader className="pb-2"><CardTitle className="text-xs font-medium uppercase text-stone-500">Low Stock Alerts</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-amber-700">{data.low_stock_alerts.length}</p></CardContent></Card>
           </div>
 
+
+          {(data.order_source_revenue ?? []).length > 0 && (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold uppercase tracking-wider text-stone-500">
+                  Today&apos;s Revenue by Order Source
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                {(data.order_source_revenue ?? []).map((src) => (
+                  <div key={src.order_source} className="rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-900">
+                    <p className="text-xs font-semibold uppercase text-stone-500">
+                      {ORDER_SOURCE_LABELS[src.order_source] ?? src.order_source}
+                    </p>
+                    <p className="mt-1 text-lg font-bold text-stone-900 dark:text-stone-100">{formatINR(src.revenue)}</p>
+                    <p className="text-[11px] text-stone-500">{src.order_count} orders</p>
+                  </div>
+                ))}
+                <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 dark:border-orange-900 dark:bg-orange-950/30">
+                  <p className="text-xs font-semibold uppercase text-orange-700">Grand Total</p>
+                  <p className="mt-1 text-lg font-extrabold text-orange-700">{formatINR(data.today_sales)}</p>
+                  <p className="text-[11px] text-orange-600">All Sources</p>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <Card className="lg:col-span-2">
               <CardHeader className="flex flex-row items-center justify-between">

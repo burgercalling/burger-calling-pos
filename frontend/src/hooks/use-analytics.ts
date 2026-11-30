@@ -4,12 +4,21 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, apiFetch } from "@/lib/api";
 import type {
+  CashierPerformanceRow,
+  CategorySalesRow,
+  CouponReportRow,
+  CustomerReportRow,
   DailySalesRow,
+  HourlySalesRow,
   InventoryReportRow,
+  MarketplaceSettlementRow,
   MasterDashboardData,
   MonthlySalesRow,
   OrderSourceSalesRow,
+  OrderTimelineRow,
   OutletDashboardData,
+  PackingChargeReportRow,
+  PaymentBySourceRow,
   PaymentSalesRow,
   ProductSalesRow,
   SlowMovingProductRow,
@@ -37,11 +46,17 @@ export interface ReportFilterParams {
   start_date: string;
   end_date: string;
   franchise_id?: string;
+  order_source?: string;
+  group_by?: "daily" | "monthly" | "source" | "cashier" | "outlet";
+  search?: string;
 }
 
 function buildReportQuery(params: ReportFilterParams, format: "json" | "csv" | "xlsx" = "json") {
   const qs = new URLSearchParams({ start_date: params.start_date, end_date: params.end_date, format });
   if (params.franchise_id) qs.set("franchise_id", params.franchise_id);
+  if (params.order_source && params.order_source !== "all") qs.set("order_source", params.order_source);
+  if (params.group_by) qs.set("group_by", params.group_by);
+  if (params.search && params.search.trim()) qs.set("search", params.search.trim());
   return qs.toString();
 }
 
@@ -115,6 +130,78 @@ export function useStockRequestReport(params: ReportFilterParams, enabled = true
   return useQuery<StockRequestReportRow[], ApiError>({
     queryKey: ["reports", "stock-requests", params],
     queryFn: () => apiFetch<StockRequestReportRow[]>(`/reports/stock-requests?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function usePaymentBySourceReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<PaymentBySourceRow[], ApiError>({
+    queryKey: ["reports", "payment-by-source", params],
+    queryFn: () => apiFetch<PaymentBySourceRow[]>(`/reports/payment-by-source?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function useMarketplaceSettlementReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<MarketplaceSettlementRow[], ApiError>({
+    queryKey: ["reports", "marketplace-settlement", params],
+    queryFn: () => apiFetch<MarketplaceSettlementRow[]>(`/reports/marketplace-settlement?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function usePackingChargesReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<PackingChargeReportRow[], ApiError>({
+    queryKey: ["reports", "packing-charges", params],
+    queryFn: () => apiFetch<PackingChargeReportRow[]>(`/reports/packing-charges?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function useHourlySalesReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<HourlySalesRow[], ApiError>({
+    queryKey: ["reports", "hourly-sales", params],
+    queryFn: () => apiFetch<HourlySalesRow[]>(`/reports/hourly-sales?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function useCategorySalesReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<CategorySalesRow[], ApiError>({
+    queryKey: ["reports", "category-sales", params],
+    queryFn: () => apiFetch<CategorySalesRow[]>(`/reports/category-sales?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function useCashierPerformanceReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<CashierPerformanceRow[], ApiError>({
+    queryKey: ["reports", "cashier-performance", params],
+    queryFn: () => apiFetch<CashierPerformanceRow[]>(`/reports/cashier-performance?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function useCustomersReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<CustomerReportRow[], ApiError>({
+    queryKey: ["reports", "customers", params],
+    queryFn: () => apiFetch<CustomerReportRow[]>(`/reports/customers?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function useCouponsReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<CouponReportRow[], ApiError>({
+    queryKey: ["reports", "coupons", params],
+    queryFn: () => apiFetch<CouponReportRow[]>(`/reports/coupons?${buildReportQuery(params)}`),
+    enabled,
+  });
+}
+
+export function useOrdersTimelineReport(params: ReportFilterParams, enabled = true) {
+  return useQuery<OrderTimelineRow[], ApiError>({
+    queryKey: ["reports", "orders", params],
+    queryFn: () => apiFetch<OrderTimelineRow[]>(`/reports/orders?${buildReportQuery(params)}`),
     enabled,
   });
 }

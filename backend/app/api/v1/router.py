@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     auth,
     categories,
+    coupons,
     customers,
     dashboard,
     franchises,
@@ -30,6 +31,7 @@ api_router.include_router(media.router)
 api_router.include_router(inventory.router)
 api_router.include_router(stock_requests.router)
 api_router.include_router(pos.router)
+api_router.include_router(coupons.router)
 api_router.include_router(customers.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(reports.router)

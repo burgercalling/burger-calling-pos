@@ -33,6 +33,13 @@ const settingsSchema = z.object({
   timezone: z.string().trim().min(2).max(64),
   printer_width_mode: z.enum(["auto", "80mm", "58mm"]),
   default_kot_enabled: z.boolean(),
+  packing_charge_enabled: z.boolean(),
+  default_packing_charge: z.coerce.number().min(0),
+  packing_charge_taxable: z.boolean(),
+  packing_dine_in: z.coerce.number().min(0),
+  packing_takeaway: z.coerce.number().min(0),
+  packing_swiggy: z.coerce.number().min(0),
+  packing_zomato: z.coerce.number().min(0),
 });
 
 type SettingsFormValues = z.infer<typeof settingsSchema>;
@@ -50,6 +57,13 @@ export default function SuperAdminSettingsPage() {
         gstin: settings.gstin ?? "", currency_code: settings.currency_code, currency_symbol: settings.currency_symbol,
         date_format: settings.date_format, timezone: settings.timezone,
         printer_width_mode: settings.printer_width_mode, default_kot_enabled: settings.default_kot_enabled,
+        packing_charge_enabled: settings.packing_charge_enabled ?? true,
+        default_packing_charge: Number.parseFloat(settings.default_packing_charge ?? "0") || 0,
+        packing_charge_taxable: settings.packing_charge_taxable ?? false,
+        packing_dine_in: Number.parseFloat(settings.packing_defaults_json?.dine_in ?? "0") || 0,
+        packing_takeaway: Number.parseFloat(settings.packing_defaults_json?.takeaway ?? "0") || 0,
+        packing_swiggy: Number.parseFloat(settings.packing_defaults_json?.swiggy ?? "0") || 0,
+        packing_zomato: Number.parseFloat(settings.packing_defaults_json?.zomato ?? "0") || 0,
       });
     }
   }, [settings, reset]);
@@ -89,7 +103,30 @@ export default function SuperAdminSettingsPage() {
             </div>
           </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <form onSubmit={handleSubmit((v) => updateMutation.mutate({ ...v, tax_rate: v.tax_rate.toFixed(2), gstin: v.gstin || null }))} className="space-y-6 lg:col-span-2">
+            <form onSubmit={handleSubmit((v) => updateMutation.mutate({
+          brand_name: v.brand_name,
+          logo_url: v.logo_url,
+          receipt_footer: v.receipt_footer,
+          tax_enabled: v.tax_enabled,
+          tax_label: v.tax_label,
+          tax_rate: v.tax_rate.toFixed(2),
+          gstin: v.gstin || null,
+          currency_code: v.currency_code,
+          currency_symbol: v.currency_symbol,
+          date_format: v.date_format,
+          timezone: v.timezone,
+          printer_width_mode: v.printer_width_mode,
+          default_kot_enabled: v.default_kot_enabled,
+          packing_charge_enabled: v.packing_charge_enabled,
+          default_packing_charge: v.default_packing_charge.toFixed(2),
+          packing_charge_taxable: v.packing_charge_taxable,
+          packing_defaults_json: {
+            dine_in: v.packing_dine_in.toFixed(2),
+            takeaway: v.packing_takeaway.toFixed(2),
+            swiggy: v.packing_swiggy.toFixed(2),
+            zomato: v.packing_zomato.toFixed(2),
+          },
+        }))} className="space-y-6 lg:col-span-2">
               <Card>
                 <CardHeader><CardTitle className="text-base">Brand &amp; Thermal Receipt</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
@@ -125,6 +162,25 @@ export default function SuperAdminSettingsPage() {
                       <div className="space-y-1.5"><Label>GSTIN</Label><Input {...register("gstin")} /></div>
                     </div>
                   )}
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader><CardTitle className="text-base">Charges · Packing Charges</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex items-center justify-between rounded-lg border border-stone-200 p-3">
+                    <div><Label>Enable Packing Charges</Label><p className="text-xs text-stone-500">Allow optional packing charges in POS billing</p></div>
+                    <Switch checked={watch("packing_charge_enabled")} onCheckedChange={(v) => setValue("packing_charge_enabled", v)} />
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-stone-200 p-3">
+                    <div><Label>Taxable Packing Charge (Future Ready)</Label><p className="text-xs text-stone-500">Include packing charge in GST taxable base when tax is enabled</p></div>
+                    <Switch checked={watch("packing_charge_taxable")} onCheckedChange={(v) => setValue("packing_charge_taxable", v)} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="space-y-1"><Label className="text-xs">Dine In Default (₹)</Label><Input type="number" min="0" step="1" {...register("packing_dine_in")} /></div>
+                    <div className="space-y-1"><Label className="text-xs">Take Away Default (₹)</Label><Input type="number" min="0" step="1" {...register("packing_takeaway")} /></div>
+                    <div className="space-y-1"><Label className="text-xs">Swiggy Default (₹)</Label><Input type="number" min="0" step="1" {...register("packing_swiggy")} /></div>
+                    <div className="space-y-1"><Label className="text-xs">Zomato Default (₹)</Label><Input type="number" min="0" step="1" {...register("packing_zomato")} /></div>
+                  </div>
                 </CardContent>
               </Card>
               <div className="flex items-center justify-end gap-3">

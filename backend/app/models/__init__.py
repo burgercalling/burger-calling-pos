@@ -1,6 +1,7 @@
 from app.models.activity_log import ActivityLog
 from app.models.audit_log import AuditLog
 from app.models.category import Category
+from app.models.coupon import Coupon, CouponUsage
 from app.models.customer import Customer
 from app.models.franchise import Franchise
 from app.models.inventory import InventoryChangeType, InventoryItem, InventoryTransaction, InventoryUnit
@@ -16,6 +17,8 @@ __all__ = [
     "ActivityLog",
     "AuditLog",
     "Category",
+    "Coupon",
+    "CouponUsage",
     "Customer",
     "Franchise",
     "InventoryChangeType",

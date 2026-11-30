@@ -23,6 +23,10 @@ class CreateOrderRequest(BaseModel):
     items: list[OrderItemInput] = Field(..., min_length=1)
     discount_type: Literal["none", "flat", "percent"] = "none"
     discount_value: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    packing_charge: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), le=Decimal("9999.00"))
+    delivery_charge: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    service_charge: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    coupon_code: str | None = Field(default=None, max_length=40)
     customer_phone: str | None = Field(default=None, max_length=20)
     customer_name: str | None = Field(default=None, max_length=150)
     print_kot: bool = True
@@ -94,6 +98,7 @@ class ReceiptSettingsPayload(BaseModel):
     outlet_code: str
     outlet_address: str
     outlet_phone: str
+    packing_charge_taxable: bool = False
 
 
 class OrderResponse(BaseModel):
@@ -113,6 +118,12 @@ class OrderResponse(BaseModel):
     table_number: str | None = None
     payment_mode: PaymentMode
     subtotal: Decimal
+    packing_charge: Decimal = Decimal("0.00")
+    delivery_charge: Decimal = Decimal("0.00")
+    service_charge: Decimal = Decimal("0.00")
+    coupon_id: UUID | None = None
+    coupon_code: str | None = None
+    coupon_discount: Decimal = Decimal("0.00")
     discount_amount: Decimal
     tax_amount: Decimal
     grand_total: Decimal

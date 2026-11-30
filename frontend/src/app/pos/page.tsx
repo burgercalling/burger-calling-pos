@@ -31,7 +31,7 @@ import { Switch } from "@/components/ui/switch";
 import { useCurrentUser, useLogout } from "@/hooks/use-auth";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useCategories, useProducts } from "@/hooks/use-menu";
-import { useCreateOrder, useCustomerLookup, useReprintOrder, useTodayOrders, useVoidOrder } from "@/hooks/use-pos";
+import { useChargesConfig, useCreateOrder, useCustomerLookup, useReprintOrder, useTodayOrders, useValidateCoupon, useVoidOrder } from "@/hooks/use-pos";
 import { resolveMediaUrl } from "@/lib/api";
 import { printThermalReceipt } from "@/lib/print";
 import { formatINR, getProductChannelPrice, type Product } from "@/types/menu";
@@ -156,6 +156,12 @@ export default function PosTerminalPage() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
+  const chargesConfigQuery = useChargesConfig();
+  const validateCouponMutation = useValidateCoupon();
+  const [packingCharge, setPackingCharge] = useState<string>("0");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number; message: string } | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
 
   const canPrintKot = Boolean(currentUser?.permissions?.includes("pos:print_kot") || currentUser?.role === "franchise_owner");
   const [printKot, setPrintKot] = useState<boolean>(true);
@@ -222,7 +228,14 @@ export default function PosTerminalPage() {
       : discountType === "percent"
       ? Math.min((subtotal * parsedDiscountVal) / 100, subtotal)
       : 0;
-  const grandTotal = Math.max(0, subtotal - discountAmount);
+  const rawPacking = Number.parseFloat(packingCharge);
+  const packingAmount = chargesConfigQuery.data?.packing_charge_enabled === false
+    ? 0
+    : Number.isFinite(rawPacking) && rawPacking >= 0
+    ? Math.min(9999, Math.round(rawPacking * 100) / 100)
+    : 0;
+  const couponDiscountAmount = appliedCoupon ? Math.min(appliedCoupon.discount, Math.max(0, subtotal - discountAmount)) : 0;
+  const grandTotal = Math.max(0, subtotal - discountAmount - couponDiscountAmount + packingAmount);
 
   const handleCheckout = () => {
     if (cart.length === 0 || createOrderMutation.isPending) return;
@@ -252,6 +265,8 @@ export default function PosTerminalPage() {
         items: cart.map((l) => ({ product_id: l.product.id, quantity: l.quantity })),
         discount_type: discountType,
         discount_value: discountType === "none" ? 0 : parsedDiscountVal,
+        packing_charge: packingAmount,
+        coupon_code: appliedCoupon?.code || undefined,
         customer_phone: customerPhone.trim() || undefined,
         customer_name: customerName.trim() || undefined,
         print_kot: canPrintKot && printKot,
@@ -262,6 +277,10 @@ export default function PosTerminalPage() {
           setCart([]);
           setDiscountType("none");
           setDiscountValue("0");
+          setPackingCharge("0");
+          setAppliedCoupon(null);
+          setCouponInput("");
+          setCouponError(null);
           setCustomerPhone("");
           setCustomerName("");
           setExternalOrderNumber("");
@@ -403,6 +422,104 @@ export default function PosTerminalPage() {
       </div>
 
       <div className="mt-3 space-y-3 border-t border-stone-200 pt-3 dark:border-stone-800">
+        {/* Dynamic Packing Charge (₹) - Optional, defaults to 0 */}
+        {chargesConfigQuery.data?.packing_charge_enabled !== false && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 dark:border-stone-800 dark:bg-stone-900">
+            <span className="text-xs font-semibold text-stone-600 dark:text-stone-300">
+              Packing Charge (₹)
+            </span>
+            <Input
+              type="number"
+              min="0"
+              max="9999"
+              step="0.01"
+              value={packingCharge}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "") {
+                  setPackingCharge("");
+                  return;
+                }
+                const num = Number.parseFloat(v);
+                if (!Number.isNaN(num) && num >= 0 && num <= 9999) {
+                  setPackingCharge(v);
+                }
+              }}
+              onBlur={() => {
+                if (!packingCharge || Number.parseFloat(packingCharge) < 0 || Number.isNaN(Number.parseFloat(packingCharge))) {
+                  setPackingCharge("0");
+                }
+              }}
+              placeholder="0.00"
+              className="h-8 w-28 bg-white text-right font-mono text-sm dark:bg-stone-950"
+            />
+          </div>
+        )}
+
+        {/* Promo / Coupon Code */}
+        <div className="space-y-1">
+          <div className="flex gap-1.5">
+            <Input
+              value={couponInput}
+              onChange={(e) => {
+                setCouponInput(e.target.value.toUpperCase());
+                setCouponError(null);
+              }}
+              placeholder="Coupon Code (e.g. WELCOME50)"
+              className="h-8 font-mono text-xs uppercase"
+              disabled={cart.length === 0 || Boolean(appliedCoupon)}
+            />
+            {appliedCoupon ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs text-red-600"
+                onClick={() => {
+                  setAppliedCoupon(null);
+                  setCouponInput("");
+                  setCouponError(null);
+                }}
+              >
+                Remove
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                disabled={cart.length === 0 || !couponInput.trim() || validateCouponMutation.isPending}
+                onClick={() => {
+                  setCouponError(null);
+                  validateCouponMutation.mutate(
+                    {
+                      code: couponInput.trim(),
+                      order_source: orderSource,
+                      customer_phone: customerPhone.trim() || undefined,
+                      items: cart.map((l) => ({ product_id: l.product.id, quantity: l.quantity })),
+                    },
+                    {
+                      onSuccess: (res) => {
+                        setAppliedCoupon({
+                          code: res.code,
+                          discount: Number.parseFloat(res.discount_amount) || 0,
+                          message: res.message,
+                        });
+                      },
+                      onError: (err) => setCouponError(err.detail),
+                    }
+                  );
+                }}
+              >
+                {validateCouponMutation.isPending ? "..." : "Apply"}
+              </Button>
+            )}
+          </div>
+          {couponError && <p className="text-[11px] font-medium text-red-600">{couponError}</p>}
+          {appliedCoupon && <p className="text-[11px] font-medium text-emerald-700">{appliedCoupon.message}</p>}
+        </div>
+
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
             type="button"
@@ -461,10 +578,22 @@ export default function PosTerminalPage() {
             <span>Subtotal ({totalItemsCount} items)</span>
             <span>{formatINR(subtotal)}</span>
           </div>
+          {packingAmount > 0 && (
+            <div className="flex justify-between text-stone-600 dark:text-stone-400">
+              <span>Packing Charge</span>
+              <span>+{formatINR(packingAmount)}</span>
+            </div>
+          )}
           {discountAmount > 0 && (
             <div className="flex justify-between text-emerald-700">
               <span>Discount</span>
               <span>-{formatINR(discountAmount)}</span>
+            </div>
+          )}
+          {couponDiscountAmount > 0 && (
+            <div className="flex justify-between text-emerald-700">
+              <span>Coupon ({appliedCoupon?.code})</span>
+              <span>-{formatINR(couponDiscountAmount)}</span>
             </div>
           )}
           <div className="flex justify-between text-lg font-extrabold text-stone-900 dark:text-stone-100">
@@ -738,6 +867,7 @@ export default function PosTerminalPage() {
                           <p className="mt-1 text-xs text-stone-500">
                             {new Date(ord.created_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
                             {ord.customer_name_snapshot ? ` · ${ord.customer_name_snapshot}` : ""}
+                            {Number.parseFloat(ord.packing_charge ?? "0") > 0 ? ` · Packing ${formatINR(ord.packing_charge)}` : ""}
                             {ord.reprint_count > 0 ? ` · Reprinted ${ord.reprint_count}x` : ""}
                           </p>
                         </div>
