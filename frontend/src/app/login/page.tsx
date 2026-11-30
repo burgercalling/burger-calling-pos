@@ -6,11 +6,13 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { BrandLogo } from "@/components/branding/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useOutletLogin } from "@/hooks/use-auth";
+import { useBranding } from "@/hooks/use-system";
 
 const outletLoginSchema = z.object({
   username: z.string().trim().min(2, "Username must be at least 2 characters").max(64),
@@ -20,6 +22,7 @@ const outletLoginSchema = z.object({
 export default function OutletLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const loginMutation = useOutletLogin();
+  const { data: branding } = useBranding();
   const { register, handleSubmit, formState: { errors } } = useForm<{ username: string; password: string }>({
     resolver: zodResolver(outletLoginSchema),
     defaultValues: { username: "", password: "" },
@@ -29,9 +32,11 @@ export default function OutletLoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-amber-50 via-orange-50 to-stone-100 p-4">
       <Card className="w-full max-w-md border-orange-200/80 shadow-xl">
         <CardHeader className="space-y-3 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-600 text-white shadow-md"><Store className="h-7 w-7" /></div>
+          <div className="mx-auto flex justify-center">
+            <BrandLogo size="lg" showName={false} />
+          </div>
           <div className="space-y-1">
-            <CardTitle className="text-2xl font-bold tracking-tight text-stone-900">Burger Calling POS</CardTitle>
+            <CardTitle className="text-2xl font-bold tracking-tight text-stone-900">{branding?.brand_name || "POS Terminal"}</CardTitle>
             <CardDescription className="text-sm text-stone-600">Outlet Owner &amp; Cashier Terminal Sign In</CardDescription>
           </div>
         </CardHeader>

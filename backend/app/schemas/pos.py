@@ -99,6 +99,7 @@ class ReceiptSettingsPayload(BaseModel):
     outlet_address: str
     outlet_phone: str
     packing_charge_taxable: bool = False
+    print_logo_on_receipt: bool = True
 
 
 class OrderResponse(BaseModel):

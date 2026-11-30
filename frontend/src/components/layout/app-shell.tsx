@@ -22,6 +22,7 @@ import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import type { ComponentType, ReactNode } from "react";
 
+import { BrandLogo } from "@/components/branding/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser, useLogout } from "@/hooks/use-auth";
@@ -69,9 +70,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen bg-stone-50 dark:bg-stone-950">
       <aside className="no-print hidden w-64 shrink-0 flex-col border-r border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900 md:flex">
-        <div className="border-b border-stone-200 px-5 py-4 dark:border-stone-800">
-          <p className="text-lg font-extrabold tracking-tight text-orange-600">BURGER CALLING</p>
-          <p className="text-xs text-stone-500">100% Pure Veg POS · v1.1</p>
+        <div className="border-b border-stone-200 px-4 py-3.5 dark:border-stone-800">
+          <BrandLogo size="md" subtitle="POS · v1.2" />
         </div>
 
         <nav className="flex-1 space-y-1 p-3">

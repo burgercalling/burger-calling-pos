@@ -72,6 +72,7 @@ def _build_receipt_settings(order: Order, setting: Setting) -> ReceiptSettingsPa
         outlet_address=order.franchise.address,
         outlet_phone=order.franchise.phone,
         packing_charge_taxable=setting.packing_charge_taxable,
+        print_logo_on_receipt=setting.print_logo_on_receipt,
     )
 
 

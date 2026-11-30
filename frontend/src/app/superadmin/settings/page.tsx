@@ -1,14 +1,14 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, DatabaseBackup, Loader2, Printer, Save } from "lucide-react";
+import { ArrowRight, DatabaseBackup, ImagePlus, Loader2, Printer, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { AppShell } from "@/components/layout/app-shell";
-import { LocalImageUpload } from "@/components/media/local-image-upload";
+import { resolveMediaUrl } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { useGlobalSettings, useUpdateGlobalSettings } from "@/hooks/use-system";
+import { useDeleteBusinessLogo, useGlobalSettings, useUpdateGlobalSettings, useUploadBusinessLogo } from "@/hooks/use-system";
 import { ThermalPrintPortal } from "@/components/pos/thermal-print-portal";
 import { executePrintJob, updatePrinterSettings, usePrinterManager, type PrinterDriverType } from "@/lib/printer-manager";
 import type { OrderReceiptPayload, PrinterWidthMode } from "@/types/pos";
@@ -35,6 +35,7 @@ const settingsSchema = z.object({
   timezone: z.string().trim().min(2).max(64),
   printer_width_mode: z.enum(["auto", "80mm", "58mm"]),
   default_kot_enabled: z.boolean(),
+  print_logo_on_receipt: z.boolean(),
   packing_charge_enabled: z.boolean(),
   default_packing_charge: z.coerce.number().min(0),
   packing_charge_taxable: z.boolean(),
@@ -62,6 +63,7 @@ export default function SuperAdminSettingsPage() {
         gstin: settings.gstin ?? "", currency_code: settings.currency_code, currency_symbol: settings.currency_symbol,
         date_format: settings.date_format, timezone: settings.timezone,
         printer_width_mode: settings.printer_width_mode, default_kot_enabled: settings.default_kot_enabled,
+        print_logo_on_receipt: settings.print_logo_on_receipt ?? true,
         packing_charge_enabled: settings.packing_charge_enabled ?? true,
         default_packing_charge: Number.parseFloat(settings.default_packing_charge ?? "0") || 0,
         packing_charge_taxable: settings.packing_charge_taxable ?? false,
@@ -75,6 +77,8 @@ export default function SuperAdminSettingsPage() {
 
   const taxEnabled = watch("tax_enabled");
   const brandName = watch("brand_name") ?? "Burger Calling";
+  const logoUrl = watch("logo_url");
+  const printLogoOnReceipt = watch("print_logo_on_receipt") ?? true;
   const footer = watch("receipt_footer") ?? "";
   const taxLabel = watch("tax_label") ?? "GST";
   const taxRate = watch("tax_rate") ?? 0;
@@ -123,6 +127,7 @@ export default function SuperAdminSettingsPage() {
           timezone: v.timezone,
           printer_width_mode: v.printer_width_mode,
           default_kot_enabled: v.default_kot_enabled,
+          print_logo_on_receipt: v.print_logo_on_receipt,
           packing_charge_enabled: v.packing_charge_enabled,
           default_packing_charge: v.default_packing_charge.toFixed(2),
           packing_charge_taxable: v.packing_charge_taxable,
@@ -136,7 +141,96 @@ export default function SuperAdminSettingsPage() {
               <Card>
                 <CardHeader><CardTitle className="text-base">Brand &amp; Thermal Receipt</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="space-y-1.5"><Label>Brand Logo</Label><LocalImageUpload folder="logos" value={watch("logo_url") ?? null} onChange={(url) => setValue("logo_url", url)} /></div>
+                  <div className="space-y-3 rounded-xl border border-stone-200 bg-stone-50/70 p-4 dark:border-stone-800 dark:bg-stone-900">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <Label className="text-sm font-semibold">Business Settings · Branding · Logo Management</Label>
+                        <p className="text-xs text-stone-500">
+                          PNG, JPG, JPEG, SVG, WEBP (max 5 MB · Recommended 512 × 512 px transparent PNG)
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-orange-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-orange-700">
+                          {uploadLogoMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <ImagePlus className="h-3.5 w-3.5" />
+                          )}
+                          {logoUrl ? "Replace Logo" : "Upload Logo"}
+                          <input
+                            type="file"
+                            accept=".png,.jpg,.jpeg,.svg,.webp,image/png,image/jpeg,image/svg+xml,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file) return;
+                              setLogoError(null);
+                              if (file.size > 5 * 1024 * 1024) {
+                                setLogoError("Logo file exceeds 5 MB maximum size.");
+                                return;
+                              }
+                              uploadLogoMutation.mutate(file, {
+                                onSuccess: (updated) => {
+                                  setValue("logo_url", updated.logo_url);
+                                },
+                                onError: (err) => setLogoError(err.detail),
+                              });
+                            }}
+                          />
+                        </label>
+                        {logoUrl && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="text-red-600 hover:bg-red-50"
+                            disabled={deleteLogoMutation.isPending}
+                            onClick={() => {
+                              setLogoError(null);
+                              deleteLogoMutation.mutate(undefined, {
+                                onSuccess: () => setValue("logo_url", null),
+                                onError: (err) => setLogoError(err.detail),
+                              });
+                            }}
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" />
+                            Delete Logo
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {logoError && (
+                      <p className="rounded border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
+                        {logoError}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-4">
+                      <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-xl border border-stone-200 bg-white p-1.5">
+                        {logoUrl ? (
+                          <img
+                            src={resolveMediaUrl(logoUrl) ?? ""}
+                            alt="Business Logo Preview"
+                            className="h-full w-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-[11px] text-stone-400">No Logo</span>
+                        )}
+                      </div>
+                      <div className="space-y-0.5 text-xs text-stone-600">
+                        <p><strong>File:</strong> {settings?.logo_filename || (logoUrl ? "Active Logo" : "None")}</p>
+                        <p>
+                          <strong>Uploaded:</strong>{" "}
+                          {settings?.logo_uploaded_at
+                            ? new Date(settings.logo_uploaded_at).toLocaleString("en-IN")
+                            : "—"}
+                        </p>
+                        <p><strong>Updated By:</strong> {settings?.logo_updated_by || "—"}</p>
+                      </div>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5"><Label>Brand Name</Label><Input {...register("brand_name")} /></div>
                     <div className="space-y-1.5">
@@ -151,6 +245,13 @@ export default function SuperAdminSettingsPage() {
                   <div className="flex items-center justify-between rounded-lg border border-stone-200 p-3">
                     <div><Label>Default KOT Printing</Label><p className="text-xs text-stone-500">Initialize cashier KOT toggle to ON by default</p></div>
                     <Switch checked={watch("default_kot_enabled")} onCheckedChange={(v) => setValue("default_kot_enabled", v)} />
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-stone-200 p-3">
+                    <div>
+                      <Label>Print Logo on Receipt</Label>
+                      <p className="text-xs text-stone-500">Display business logo at the top of 58mm / 80mm / PDF receipts</p>
+                    </div>
+                    <Switch checked={printLogoOnReceipt} onCheckedChange={(v) => setValue("print_logo_on_receipt", v)} />
                   </div>
                 </CardContent>
               </Card>
@@ -285,7 +386,8 @@ export default function SuperAdminSettingsPage() {
                           is_duplicate: false,
                           receipt_settings: {
                             brand_name: brandName,
-                            logo_url: watch("logo_url") ?? null,
+                            logo_url: logoUrl ?? null,
+                            print_logo_on_receipt: printLogoOnReceipt,
                             receipt_footer: footer || "Test Print Successful!",
                             tax_enabled: taxEnabled,
                             tax_label: taxLabel,
@@ -371,7 +473,15 @@ export default function SuperAdminSettingsPage() {
               <CardHeader><CardTitle className="text-sm uppercase tracking-wider text-stone-600">Live Thermal Receipt Preview</CardTitle></CardHeader>
               <CardContent>
                 <div className="mx-auto max-w-[72mm] rounded border border-stone-300 bg-white p-4 font-mono text-xs text-black shadow-sm">
-                  <div className="text-center"><p className="text-sm font-bold uppercase">{brandName}</p><p className="text-[10px]">Sample Outlet (A)</p>{taxEnabled && gstin && <p className="text-[10px]">GSTIN: {gstin}</p>}</div>
+                  <div className="text-center">
+                    {printLogoOnReceipt && logoUrl && (
+                      <img
+                        src={resolveMediaUrl(logoUrl) ?? ""}
+                        alt={brandName}
+                        className="mx-auto mb-1 max-h-10 max-w-[40mm] w-auto object-contain"
+                      />
+                    )}
+                    <p className="text-sm font-bold uppercase">{brandName}</p><p className="text-[10px]">Sample Outlet (A)</p>{taxEnabled && gstin && <p className="text-[10px]">GSTIN: {gstin}</p>}</div>
                   <div className="my-2 border-t border-dashed border-black" />
                   <div className="flex justify-between"><span>2x Crispy Veg Burger</span><span>{sym}250.00</span></div>
                   <div className="my-2 border-t border-dashed border-black" />

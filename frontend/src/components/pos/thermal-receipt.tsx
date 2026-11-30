@@ -20,15 +20,20 @@ export function ThermalReceipt({ receipt, includeKot }: { receipt: OrderReceiptP
   const customerName = order.customer?.name || order.customer_name_snapshot;
   const customerPhone = order.customer?.phone;
   const logoSrc = resolveMediaUrl(receipt_settings.logo_url);
+  const showLogo = receipt_settings.print_logo_on_receipt !== false && Boolean(logoSrc);
+  const logoSizeClass =
+    receipt_settings.printer_width_mode === "58mm"
+      ? "mx-auto mb-1 max-h-8 max-w-[32mm] w-auto object-contain"
+      : "mx-auto mb-1 max-h-12 max-w-[44mm] w-auto object-contain";
 
   return (
     <div className={`thermal-print-root ${widthClass}`}>
       <div className="text-center">
-        {logoSrc && (
+        {showLogo && logoSrc && (
           <img
             src={logoSrc}
             alt={receipt_settings.brand_name}
-            className="mx-auto mb-1 h-10 w-auto object-contain"
+            className={logoSizeClass}
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).style.display = "none";
             }}

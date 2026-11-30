@@ -9,6 +9,7 @@ import type {
   AutoBackupConfig,
   BackupMetadata,
   BackupVerifyResponse,
+  BrandingConfig,
   DataEraseRequest,
   DataEraseResponse,
   PaginatedBackupsResponse,
@@ -16,6 +17,40 @@ import type {
   RestorePreviewResponse,
   RestoreResult,
 } from "@/types/system";
+
+export function useBranding() {
+  return useQuery<BrandingConfig, ApiError>({
+    queryKey: ["settings", "branding"],
+    queryFn: () => apiFetch<BrandingConfig>("/settings/branding"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useUploadBusinessLogo() {
+  const qc = useQueryClient();
+  return useMutation<PosSetting, ApiError, File>({
+    mutationFn: (file) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      return apiUpload<PosSetting>("/settings/logo", fd, "POST");
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings", "global"] });
+      qc.invalidateQueries({ queryKey: ["settings", "branding"] });
+    },
+  });
+}
+
+export function useDeleteBusinessLogo() {
+  const qc = useQueryClient();
+  return useMutation<PosSetting, ApiError, void>({
+    mutationFn: () => apiFetch<PosSetting>("/settings/logo", { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings", "global"] });
+      qc.invalidateQueries({ queryKey: ["settings", "branding"] });
+    },
+  });
+}
 
 export function useGlobalSettings() {
   return useQuery<PosSetting, ApiError>({
@@ -28,7 +63,10 @@ export function useUpdateGlobalSettings() {
   const qc = useQueryClient();
   return useMutation<PosSetting, ApiError, Partial<PosSetting>>({
     mutationFn: (payload) => apiFetch<PosSetting>("/settings/global", { method: "PATCH", body: payload }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", "global"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings", "global"] });
+      qc.invalidateQueries({ queryKey: ["settings", "branding"] });
+    },
   });
 }
 

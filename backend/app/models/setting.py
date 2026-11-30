@@ -1,8 +1,9 @@
+from datetime import datetime
 import enum
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Enum, ForeignKey, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -33,6 +34,12 @@ class Setting(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
     )
     logo_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    logo_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    logo_uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    logo_updated_by: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    print_logo_on_receipt: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
     receipt_footer: Mapped[str] = mapped_column(
         Text,
         default="100% Pure Veg | Thank you for visiting Burger Calling!",

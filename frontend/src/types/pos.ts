@@ -76,6 +76,7 @@ export interface ReceiptSettings {
   outlet_address: string;
   outlet_phone: string;
   packing_charge_taxable?: boolean;
+  print_logo_on_receipt?: boolean;
 }
 
 export interface OrderReceiptPayload {

@@ -6,11 +6,13 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { BrandLogo } from "@/components/branding/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSuperAdminLogin } from "@/hooks/use-auth";
+import { useBranding } from "@/hooks/use-system";
 
 const superAdminSchema = z.object({
   username: z.string().trim().min(2).max(64),
@@ -20,6 +22,7 @@ const superAdminSchema = z.object({
 export default function AdminPortalPage() {
   const [showPassword, setShowPassword] = useState(false);
   const loginMutation = useSuperAdminLogin();
+  const { data: branding } = useBranding();
   const { register, handleSubmit, formState: { errors } } = useForm<{ username: string; password: string }>({
     resolver: zodResolver(superAdminSchema),
     defaultValues: { username: "", password: "" },
@@ -29,10 +32,12 @@ export default function AdminPortalPage() {
     <main className="flex min-h-screen items-center justify-center bg-stone-950 p-4">
       <Card className="w-full max-w-md border-stone-800 bg-stone-900 text-stone-100 shadow-2xl">
         <CardHeader className="space-y-3 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30"><ShieldCheck className="h-7 w-7" /></div>
+          <div className="mx-auto flex justify-center">
+            <BrandLogo size="lg" showName={false} dark />
+          </div>
           <div className="space-y-1">
             <CardTitle className="text-2xl font-bold tracking-tight text-white">Central Admin Portal</CardTitle>
-            <CardDescription className="text-sm text-stone-400">Burger Calling POS — Restricted Command Access</CardDescription>
+            <CardDescription className="text-sm text-stone-400">{branding?.brand_name || "POS"} — Restricted Command Access</CardDescription>
           </div>
         </CardHeader>
         <CardContent>

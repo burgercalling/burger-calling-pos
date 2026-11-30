@@ -5,6 +5,10 @@ export interface PosSetting {
   franchise_id: string | null;
   brand_name: string;
   logo_url: string | null;
+  logo_filename?: string | null;
+  logo_uploaded_at?: string | null;
+  logo_updated_by?: string | null;
+  print_logo_on_receipt: boolean;
   receipt_footer: string;
   tax_enabled: boolean;
   tax_label: string;
@@ -140,4 +144,13 @@ export interface DataEraseResponse {
   pre_erase_backup: string;
   deleted_counts: Record<string, number>;
   requires_relogin: boolean;
+}
+
+export interface BrandingConfig {
+  brand_name: string;
+  logo_url: string | null;
+  logo_filename?: string | null;
+  logo_uploaded_at?: string | null;
+  logo_updated_by?: string | null;
+  print_logo_on_receipt: boolean;
 }

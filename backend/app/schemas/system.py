@@ -15,6 +15,10 @@ class SettingResponse(BaseModel):
     franchise_id: UUID | None
     brand_name: str
     logo_url: str | None
+    logo_filename: str | None = None
+    logo_uploaded_at: datetime | None = None
+    logo_updated_by: str | None = None
+    print_logo_on_receipt: bool = True
     receipt_footer: str
     tax_enabled: bool
     tax_label: str
@@ -49,6 +53,7 @@ class SettingUpdate(BaseModel):
     timezone: str | None = Field(default=None, min_length=2, max_length=64)
     printer_width_mode: PrinterWidthMode | None = None
     default_kot_enabled: bool | None = None
+    print_logo_on_receipt: bool | None = None
     packing_charge_enabled: bool | None = None
     default_packing_charge: Decimal | None = Field(default=None, ge=Decimal("0.00"), max_digits=10, decimal_places=2)
     packing_charge_taxable: bool | None = None
@@ -191,3 +196,12 @@ class DataEraseResponse(BaseModel):
     pre_erase_backup: str
     deleted_counts: dict[str, int]
     requires_relogin: bool = False
+
+
+class BrandingResponse(BaseModel):
+    brand_name: str
+    logo_url: str | None = None
+    logo_filename: str | None = None
+    logo_uploaded_at: datetime | None = None
+    logo_updated_by: str | None = None
+    print_logo_on_receipt: bool = True

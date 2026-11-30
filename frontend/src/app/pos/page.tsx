@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
+import { BrandLogo } from "@/components/branding/brand-logo";
 import { PrinterStatusCard } from "@/components/pos/printer-status-card";
 import { ThermalPrintPortal } from "@/components/pos/thermal-print-portal";
 import { ThermalReceipt } from "@/components/pos/thermal-receipt";
@@ -657,7 +658,7 @@ export default function PosTerminalPage() {
         {/* Top POS Header with Order Source Selector */}
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-white px-4 py-2.5 shadow-xs dark:border-stone-800 dark:bg-stone-900">
           <div className="flex items-center gap-2.5">
-            <span className="text-lg font-extrabold tracking-tight text-orange-600">BURGER CALLING</span>
+            <BrandLogo size="sm" />
             {currentUser?.franchise && (
               <Badge className="hidden bg-stone-900 text-white hover:bg-stone-900 sm:inline-flex">
                 {currentUser.franchise.outlet_code}
