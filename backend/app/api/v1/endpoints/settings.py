@@ -17,7 +17,7 @@ from app.models.user import User, UserRole
 from app.schemas.system import BrandingResponse, SettingResponse, SettingUpdate
 from app.services.audit import get_client_ip, record_audit_log
 from app.storage.file_utils import ensure_upload_directories
-from app.storage.image_validator import validate_image_signature
+from app.storage.image_validator import has_valid_magic_bytes
 from app.storage.upload_service import LocalStorageService, get_upload_service
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
@@ -66,7 +66,8 @@ def _validate_and_save_logo(raw: bytes, original_name: str) -> tuple[str, str]:
         if re.search(r"<\s*script|on\w+\s*=|javascript:", text):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsafe SVG content rejected")
     else:
-        validate_image_signature(raw, f"logo.{ext}")
+        if not has_valid_magic_bytes(raw, ext):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Corrupted or invalid image file")
 
     upload_root = ensure_upload_directories()
     logos_dir = upload_root / "logos"
